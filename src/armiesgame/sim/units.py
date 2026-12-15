@@ -27,7 +27,7 @@ class UnitType:
 
 
 UNIT_TYPES: tuple[UnitType, ...] = (
-    UnitType("militia", hp=12, damage=3, attack_interval=0.8, range=0.3, speed=1.6, cost=1, radius=0.40),
+    UnitType("militia", hp=7, damage=2, attack_interval=1.0, range=0.3, speed=1.6, cost=1, radius=0.40),
     UnitType("pikeman", hp=30, damage=5, attack_interval=1.0, range=1.0, speed=1.2, cost=3, radius=0.50),
     UnitType("slinger", hp=10, damage=6, attack_interval=2.2, range=14.0, speed=1.4, cost=3, radius=0.40,
              ranged=True, projectile_speed=14.0),

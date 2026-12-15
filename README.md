@@ -1,0 +1,41 @@
+# ArmiesGame
+
+A 2D auto-battler: buy units, place them on your side of the field, give each
+one a **MARCH** or **HOLD** order, then watch the battle play out. The rules
+live in one deterministic simulation used by the web game and, later, by AI
+training.
+
+## Layout
+
+```
+src/armiesgame/
+  sim/     the rules: units.py (stats, counters), battle.py (tick loop),
+           deployment.py, formations.py (presets), config.py
+  tools/   runner.py (parallel batches), bench.py, balance.py
+tests/
+```
+
+## Units
+
+| Unit | HP | Dmg | Interval | Range | Speed | Cost | Notes |
+|---|--:|--:|--:|--:|--:|--:|---|
+| Militia | 7 | 2 | 1.0 s | 0.3 | 1.6 | 1 | cheap screen |
+| Pikeman | 30 | 5 | 1.0 s | 1.0 | 1.2 | 3 | ×1.5 vs rider |
+| Slinger | 10 | 6 | 2.2 s | 14 | 1.4 | 3 | ranged, ×1.5 vs pikeman |
+| Rider | 36 | 10 | 1.2 s | 0.4 | 3.0 | 5 | fast, ×1.5 vs slinger |
+
+Range is edge to edge. **MARCH**: go for the nearest enemy. **HOLD**: stay at
+your post, but step out up to 4 units to fight enemies that come close.
+
+## Commands
+
+```bash
+uv run pytest                                  # tests
+uv run python -m armiesgame.tools.balance     # win-rate matrix, side bias, presets
+uv run python -m armiesgame.tools.bench       # battles per second
+```
+
+```python
+from armiesgame.sim import Battle, preset, RED
+result = Battle(preset("balanced"), preset("horde", RED), seed=0).run()
+```
