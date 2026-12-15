@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Armies</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Armies</h1>
+    <span id="status">Loading Python…</span>
+  </header>
+
+  <main>
+    <aside id="panel">
+      <section>
+        <h2>Editing</h2>
+        <div class="seg" id="side-seg">
+          <button data-side="0" class="on blue">Blue (you)</button>
+          <button data-side="1" class="red">Red (enemy)</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Unit</h2>
+        <div id="unit-list"></div>
+      </section>
+
+      <section>
+        <h2>Order</h2>
+        <div class="seg" id="order-seg">
+          <button data-order="march" class="on">March</button>
+          <button data-order="hold">Hold</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Tool</h2>
+        <div class="seg" id="tool-seg">
+          <button data-tool="place" class="on" title="Click or drag to place units">Place</button>
+          <button data-tool="order" title="Drag over units to give them the current order">Set order</button>
+          <button data-tool="erase" title="Drag over units to remove them (right-drag also erases)">Erase</button>
+        </div>
+        <label class="row">Brush
+          <input type="range" id="brush" min="0.5" max="5" step="0.5" value="1.5">
+        </label>
+      </section>
+
+      <section>
+        <h2>Budget</h2>
+        <label class="row">Per side <input type="number" id="budget" min="0" step="5" value="60"></label>
+        <div class="budget"><span class="dot blue"></span> <span id="spent-0">0</span></div>
+        <div class="budget"><span class="dot red"></span> <span id="spent-1">0</span></div>
+      </section>
+
+      <section>
+        <h2>Armies</h2>
+        <label class="row">Preset <select id="preset"></select></label>
+        <div class="buttons">
+          <button id="load-preset">Load on side</button>
+          <button id="random-army">Random</button>
+          <button id="mirror">Copy to other side</button>
+          <button id="clear">Clear side</button>
+        </div>
+      </section>
+    </aside>
+
+    <div id="stage">
+      <canvas id="field"></canvas>
+      <div id="banner" hidden></div>
+      <div id="controls">
+        <button id="start" class="primary" disabled>Fight!</button>
+        <button id="pause" disabled>Pause</button>
+        <button id="reset" disabled>Back to deployment</button>
+        <span class="seg" id="speed-seg">
+          <button data-speed="0.5">½×</button>
+          <button data-speed="1" class="on">1×</button>
+          <button data-speed="2">2×</button>
+          <button data-speed="4">4×</button>
+        </span>
+        <span id="clock"></span>
+      </div>
+    </div>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>

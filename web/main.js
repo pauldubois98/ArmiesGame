@@ -1,0 +1,452 @@
+// Armies web client. The rules run in Python (Pyodide) from ../src/armiesgame;
+// this file handles deployment editing, rendering and the frame loop only.
+
+const SRC = "../src/armiesgame/";
+const PY_FILES = [
+  "__init__.py", "web_bridge.py",
+  "sim/__init__.py", "sim/battle.py", "sim/config.py",
+  "sim/deployment.py", "sim/formations.py", "sim/units.py",
+];
+const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
+const TEAM_DARK = ["#1c3a73", "#7a2519"];
+const GLYPHS = ["M", "P", "S", "R"];
+const SNAP_COLS = 7; // x, y, hp, type, team, alive, facing
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("field");
+const ctx = canvas.getContext("2d");
+
+const S = {
+  py: null, session: null, info: null,
+  armies: [[], []],             // per team: {type, x, y, order: "march"|"hold"}
+  side: 0, unit: 0, order: "march", tool: "place", brush: 1.5, budget: 60,
+  phase: "loading",             // loading | deploy | battle | done
+  paused: false, speed: 1, acc: 0, last: 0,
+  prev: null, cur: null, proj: null, status: null, seed: 0,
+  view: { scale: 1, ox: 0, oy: 0, dpr: 1 },
+  mouse: null, drag: 0, lastPaint: null, // drag: 0 none, 1 left, 2 right
+};
+
+// ---------------------------------------------------------------- startup
+
+async function boot() {
+  const py = await loadPyodide();
+  setStatus("Loading numpy…");
+  await py.loadPackage("numpy");
+  setStatus("Loading game rules…");
+  const root = "/home/pyodide/armiesgame";
+  py.FS.mkdirTree(root + "/sim");
+  for (const f of PY_FILES) {
+    const res = await fetch(SRC + f, { cache: "no-store" });
+    if (!res.ok) throw new Error(`Could not fetch ${SRC + f}: ${res.status}`);
+    py.FS.writeFile(`${root}/${f}`, await res.text());
+  }
+  py.runPython("import sys; sys.path.insert(0, '/home/pyodide')");
+  const bridge = py.pyimport("armiesgame.web_bridge");
+  S.py = py;
+  S.session = bridge.Session();
+  S.info = JSON.parse(S.session.info());
+  layout();
+  buildUnitList();
+  for (const name of S.info.presets) $("preset").append(new Option(name, name));
+  S.armies[0] = loadPreset("balanced", 0);
+  S.armies[1] = loadPreset("shield wall", 1);
+  $("preset").value = "shield wall";
+  enterDeploy();
+}
+
+function setStatus(text) { $("status").textContent = text; }
+
+function loadPreset(name, team) {
+  return JSON.parse(S.session.preset(name, team)).map(fromPy);
+}
+
+function fromPy(u) {
+  return { type: S.info.units.findIndex((t) => t.name === u.type), x: u.x, y: u.y, order: u.order };
+}
+
+// ------------------------------------------------------------------ panel
+
+function buildUnitList() {
+  const list = $("unit-list");
+  S.info.units.forEach((u, i) => {
+    const b = document.createElement("button");
+    b.className = "unit-btn" + (i === S.unit ? " on" : "");
+    b.title = `HP ${u.hp} · dmg ${u.damage} every ${u.interval}s · range ${u.range} · speed ${u.speed}  (key ${i + 1})`;
+    const icon = document.createElement("canvas");
+    icon.width = icon.height = 52;
+    const ic = icon.getContext("2d");
+    drawBody(ic, 26, 26, 20, i, 0, 0, 1, "march", false);
+    const label = document.createElement("span");
+    label.innerHTML = `<span class="name">${u.name}</span><span class="meta">${u.ranged ? "ranged" : "melee"} · ${u.hp} hp</span>`;
+    const cost = document.createElement("span");
+    cost.className = "cost";
+    cost.textContent = u.cost;
+    b.append(icon, label, cost);
+    b.onclick = () => selectUnit(i);
+    list.append(b);
+  });
+}
+
+function selectUnit(i) {
+  S.unit = i;
+  [...$("unit-list").children].forEach((b, j) => b.classList.toggle("on", j === i));
+}
+
+function segment(id, attr, onPick) {
+  const seg = $(id);
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    [...seg.children].forEach((c) => c.classList.toggle("on", c === b));
+    onPick(b.dataset[attr]);
+  });
+  return (value) => [...seg.children].forEach((c) => c.classList.toggle("on", c.dataset[attr] === String(value)));
+}
+
+const setSide = segment("side-seg", "side", (v) => { S.side = +v; });
+const setOrder = segment("order-seg", "order", (v) => { S.order = v; });
+const setTool = segment("tool-seg", "tool", (v) => { S.tool = v; });
+segment("speed-seg", "speed", (v) => { S.speed = +v; });
+
+$("brush").oninput = (e) => { S.brush = +e.target.value; };
+$("budget").oninput = (e) => { S.budget = Math.max(0, +e.target.value || 0); refreshPanel(); };
+$("load-preset").onclick = () => { if (editable()) { S.armies[S.side] = loadPreset($("preset").value, S.side); refreshPanel(); } };
+$("random-army").onclick = () => {
+  if (!editable()) return;
+  const seed = Math.floor(Math.random() * 1e9);
+  S.armies[S.side] = JSON.parse(S.session.random_army(S.budget || 60, S.side, seed)).map(fromPy);
+  refreshPanel();
+};
+$("mirror").onclick = () => {
+  if (!editable()) return;
+  S.armies[1 - S.side] = S.armies[S.side].map((u) => ({ ...u, x: S.info.width - u.x }));
+  refreshPanel();
+};
+$("clear").onclick = () => { if (editable()) { S.armies[S.side] = []; refreshPanel(); } };
+$("start").onclick = () => startBattle();
+$("pause").onclick = () => { S.paused = !S.paused; $("pause").textContent = S.paused ? "Resume" : "Pause"; };
+$("reset").onclick = () => enterDeploy();
+
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key >= "1" && e.key <= String(S.info?.units.length ?? 0)) selectUnit(+e.key - 1);
+  else if (e.key === "m") { S.order = "march"; setOrder("march"); }
+  else if (e.key === "h") { S.order = "hold"; setOrder("hold"); }
+  else if (e.key === "p") { S.tool = "place"; setTool("place"); }
+  else if (e.key === "o") { S.tool = "order"; setTool("order"); }
+  else if (e.key === "e") { S.tool = "erase"; setTool("erase"); }
+  else if (e.key === "Tab") { e.preventDefault(); S.side = 1 - S.side; setSide(S.side); }
+  else if (e.key === " ") {
+    e.preventDefault();
+    if (S.phase === "deploy") startBattle();
+    else if (S.phase === "battle") $("pause").click();
+    else if (S.phase === "done") enterDeploy();
+  }
+});
+
+function cost(team) { return S.armies[team].reduce((s, u) => s + S.info.units[u.type].cost, 0); }
+function overBudget(team) { return S.budget > 0 && cost(team) > S.budget; }
+function editable() { return S.phase === "deploy"; }
+
+function refreshPanel() {
+  for (const t of [0, 1]) {
+    const el = $("spent-" + t);
+    el.textContent = `${cost(t)}${S.budget ? " / " + S.budget : ""} · ${S.armies[t].length} units`;
+    el.parentElement.classList.toggle("over", overBudget(t));
+  }
+  const canFight = S.phase === "deploy" && !overBudget(0) && !overBudget(1)
+    && S.armies[0].length > 0 && S.armies[1].length > 0;
+  $("start").disabled = !canFight;
+  $("pause").disabled = S.phase !== "battle";
+  $("reset").disabled = S.phase === "deploy" || S.phase === "loading";
+  for (const id of ["load-preset", "random-army", "mirror", "clear"]) $(id).disabled = !editable();
+}
+
+// ----------------------------------------------------------------- phases
+
+function enterDeploy() {
+  S.phase = "deploy";
+  S.cur = S.prev = S.proj = S.status = null;
+  S.paused = false;
+  $("pause").textContent = "Pause";
+  $("banner").hidden = true;
+  $("clock").textContent = "";
+  setStatus("Deploy both armies, then press Fight! (space)");
+  refreshPanel();
+}
+
+function startBattle() {
+  if ($("start").disabled) return;
+  const toPy = (army) => JSON.stringify(army.map((u) => ({ type: u.type, x: u.x, y: u.y, order: u.order })));
+  S.seed = Math.floor(Math.random() * 2 ** 31);
+  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]), S.seed);
+  S.cur = S.prev = readF32(S.session.snapshot());
+  S.proj = readF32(S.session.projectiles());
+  S.status = JSON.parse(S.session.status());
+  S.acc = 0;
+  S.phase = "battle";
+  setStatus(`Battle · seed ${S.seed}`);
+  refreshPanel();
+}
+
+function endBattle() {
+  S.phase = "done";
+  const w = S.status.winner;
+  const banner = $("banner");
+  banner.hidden = false;
+  banner.className = w === 0 ? "blue" : w === 1 ? "red" : "";
+  banner.textContent = w === 0 ? "Blue wins" : w === 1 ? "Red wins" : "Draw";
+  setStatus(`Finished · seed ${S.seed} · space to go back to deployment`);
+  refreshPanel();
+}
+
+function readF32(proxy) {
+  const buf = proxy.getBuffer("f32");
+  const data = buf.data.slice();
+  buf.release();
+  proxy.destroy();
+  return data;
+}
+
+// ---------------------------------------------------------------- editing
+
+function toWorld(e) {
+  const r = canvas.getBoundingClientRect();
+  const { scale, ox, oy, dpr } = S.view;
+  return { x: ((e.clientX - r.left) * dpr - ox) / scale, y: ((e.clientY - r.top) * dpr - oy) / scale };
+}
+
+function zone(team) {
+  const { width, height, deploy_depth: d } = S.info;
+  return team === 0 ? [0, 0, d, height] : [width - d, 0, width, height];
+}
+
+function inZone(team, x, y, r) {
+  const [x0, y0, x1, y1] = zone(team);
+  return x - r >= x0 && x + r <= x1 && y - r >= y0 && y + r <= y1;
+}
+
+function applyTool(p, erase) {
+  const army = S.armies[S.side];
+  const reach = Math.max(S.brush, 0.6);
+  const near = (u) => Math.hypot(u.x - p.x, u.y - p.y) <= reach;
+  if (erase || S.tool === "erase") {
+    S.armies[S.side] = army.filter((u) => !near(u));
+  } else if (S.tool === "order") {
+    for (const u of army) if (near(u)) u.order = S.order;
+  } else {
+    placeAround(p);
+  }
+  refreshPanel();
+}
+
+function placeAround(p) {
+  const army = S.armies[S.side];
+  const type = S.unit;
+  const r = S.info.units[type].radius;
+  const step = 2 * r + 0.25;
+  // Candidate points: a global grid inside the brush, nearest first; a tiny brush places one unit at the cursor.
+  let pts = [];
+  if (S.brush <= 0.5) pts = [p];
+  else {
+    for (let gx = Math.floor((p.x - S.brush) / step); gx * step <= p.x + S.brush; gx++)
+      for (let gy = Math.floor((p.y - S.brush) / step); gy * step <= p.y + S.brush; gy++) {
+        const q = { x: gx * step + step / 2, y: gy * step + step / 2 };
+        if (Math.hypot(q.x - p.x, q.y - p.y) <= S.brush) pts.push(q);
+      }
+    pts.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+  }
+  for (const q of pts) {
+    if (!inZone(S.side, q.x, q.y, r)) continue;
+    if (S.budget > 0 && cost(S.side) + S.info.units[type].cost > S.budget) {
+      setStatus(`Budget reached (${S.budget}). Erase units (right-drag) or raise the budget.`);
+      break;
+    }
+    const free = army.every((u) => Math.hypot(u.x - q.x, u.y - q.y) >= r + S.info.units[u.type].radius + 0.15);
+    if (free) army.push({ type, x: q.x, y: q.y, order: S.order });
+  }
+}
+
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("mousedown", (e) => {
+  if (!editable()) return;
+  S.drag = e.button === 2 ? 2 : 1;
+  S.lastPaint = toWorld(e);
+  applyTool(S.lastPaint, S.drag === 2);
+});
+window.addEventListener("mouseup", () => { S.drag = 0; });
+canvas.addEventListener("mousemove", (e) => {
+  S.mouse = toWorld(e);
+  if (S.drag && editable()) {
+    // Mouse events arrive spaced out: fill in points along the stroke so it has no gaps.
+    const from = S.lastPaint ?? S.mouse;
+    const steps = Math.max(1, Math.ceil(Math.hypot(S.mouse.x - from.x, S.mouse.y - from.y) / 0.4));
+    for (let k = 1; k <= steps; k++)
+      applyTool({ x: from.x + (S.mouse.x - from.x) * k / steps, y: from.y + (S.mouse.y - from.y) * k / steps }, S.drag === 2);
+    S.lastPaint = S.mouse;
+  }
+});
+canvas.addEventListener("mouseleave", () => { S.mouse = null; });
+
+// -------------------------------------------------------------- rendering
+
+function layout() {
+  const r = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  if (!S.info) return;
+  const scale = Math.min(canvas.width / S.info.width, canvas.height / S.info.height);
+  S.view = { scale, dpr, ox: (canvas.width - S.info.width * scale) / 2, oy: (canvas.height - S.info.height * scale) / 2 };
+}
+new ResizeObserver(layout).observe(canvas);
+
+function drawBody(c, x, y, r, type, team, facing, hp, order, dead) {
+  if (dead) {
+    c.strokeStyle = "rgba(60,50,40,0.25)";
+    c.lineWidth = Math.max(1, r * 0.25);
+    c.beginPath();
+    c.moveTo(x - r * 0.6, y - r * 0.6); c.lineTo(x + r * 0.6, y + r * 0.6);
+    c.moveTo(x + r * 0.6, y - r * 0.6); c.lineTo(x - r * 0.6, y + r * 0.6);
+    c.stroke();
+    return;
+  }
+  const fx = Math.cos(facing), fy = Math.sin(facing);
+  if (type === 1) { // pikeman: the pike sticks out in front
+    c.strokeStyle = "#5a4630";
+    c.lineWidth = Math.max(1.5, r * 0.18);
+    c.beginPath();
+    c.moveTo(x - fx * r * 0.4, y - fy * r * 0.4);
+    c.lineTo(x + fx * r * 2.6, y + fy * r * 2.6);
+    c.stroke();
+  }
+  c.fillStyle = TEAM_COLORS[team];
+  c.strokeStyle = TEAM_DARK[team];
+  c.lineWidth = Math.max(1, r * (order === "hold" ? 0.32 : 0.14));
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  if (type === 3) { // rider: inner ring
+    c.strokeStyle = "rgba(255,255,255,0.55)";
+    c.lineWidth = Math.max(1, r * 0.12);
+    c.beginPath(); c.arc(x, y, r * 0.72, 0, Math.PI * 2); c.stroke();
+  }
+  if (r >= 5) {
+    c.fillStyle = "white";
+    c.font = `700 ${Math.round(r * 1.05)}px system-ui, sans-serif`;
+    c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(GLYPHS[type], x, y + r * 0.05);
+  }
+  if (order === "march" && r >= 4) { // small chevron pointing where the unit faces
+    const tx = x + fx * r * 1.25, ty = y + fy * r * 1.25;
+    c.fillStyle = TEAM_DARK[team];
+    c.beginPath();
+    c.moveTo(tx + fx * r * 0.35, ty + fy * r * 0.35);
+    c.lineTo(tx - fy * r * 0.3, ty + fx * r * 0.3);
+    c.lineTo(tx + fy * r * 0.3, ty - fx * r * 0.3);
+    c.fill();
+  }
+  if (hp < 0.999) {
+    const w = r * 2, h = Math.max(2, r * 0.25), bx = x - r, by = y - r - h * 2.2;
+    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(bx, by, w, h);
+    c.fillStyle = hp > 0.5 ? "#5da24a" : hp > 0.25 ? "#d9a62e" : "#c9452f";
+    c.fillRect(bx, by, w * Math.max(hp, 0), h);
+  }
+}
+
+function drawField() {
+  const { scale: s, ox, oy } = S.view;
+  const { width: W, height: H } = S.info;
+  ctx.fillStyle = "#ece7da";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#dfe4cc";
+  ctx.fillRect(ox, oy, W * s, H * s);
+  ctx.strokeStyle = "rgba(90,100,60,0.10)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 5; x < W; x += 5) { ctx.moveTo(ox + x * s, oy); ctx.lineTo(ox + x * s, oy + H * s); }
+  for (let y = 5; y < H; y += 5) { ctx.moveTo(ox, oy + y * s); ctx.lineTo(ox + W * s, oy + y * s); }
+  ctx.stroke();
+  if (S.phase === "deploy") {
+    for (const t of [0, 1]) {
+      const [x0, y0, x1, y1] = zone(t);
+      ctx.fillStyle = t === 0 ? `rgba(47,95,184,${t === S.side ? 0.14 : 0.06})` : `rgba(194,65,47,${t === S.side ? 0.14 : 0.06})`;
+      ctx.fillRect(ox + x0 * s, oy + y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = TEAM_COLORS[t];
+      ctx.globalAlpha = t === S.side ? 0.8 : 0.3;
+      ctx.strokeRect(ox + x0 * s, oy + y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+function draw() {
+  if (!S.info) return;
+  const { scale: s, ox, oy } = S.view;
+  drawField();
+  const units = S.info.units;
+
+  if (S.phase === "deploy") {
+    for (const t of [0, 1]) for (const u of S.armies[t])
+      drawBody(ctx, ox + u.x * s, oy + u.y * s, units[u.type].radius * s, u.type, t, t === 0 ? 0 : Math.PI, 1, u.order, false);
+    if (S.mouse) { // brush preview
+      ctx.strokeStyle = S.tool === "erase" ? "rgba(194,65,47,0.7)" : "rgba(40,40,40,0.5)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ox + S.mouse.x * s, oy + S.mouse.y * s, Math.max(S.brush, 0.6) * s, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (S.cur) {
+    const a = Math.min(S.acc / S.info.dt, 1);
+    const P = S.prev, C = S.cur, n = C.length / SNAP_COLS;
+    // dead first so the living are drawn on top
+    for (const pass of [0, 1]) for (let i = 0; i < n; i++) {
+      const k = i * SNAP_COLS;
+      const alive = C[k + 5] > 0.5;
+      if (alive !== (pass === 1)) continue;
+      const x = P[k] + (C[k] - P[k]) * a, y = P[k + 1] + (C[k + 1] - P[k + 1]) * a;
+      const type = C[k + 3], team = C[k + 4];
+      const order = S.armies[team][team === 0 ? i : i - S.armies[0].length]?.order ?? "march";
+      drawBody(ctx, ox + x * s, oy + y * s, units[type].radius * s, type, team, C[k + 6], C[k + 2], order, !alive);
+    }
+    const Q = S.proj;
+    for (let k = 0; k < Q.length; k += 3) {
+      ctx.fillStyle = TEAM_DARK[Q[k + 2]];
+      ctx.beginPath();
+      ctx.arc(ox + Q[k] * s, oy + Q[k + 1] * s, Math.max(1.5, 0.15 * s), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// ------------------------------------------------------------------- loop
+
+function frame(t) {
+  const dt = Math.min((t - (S.last || t)) / 1000, 0.1);
+  S.last = t;
+  if (S.phase === "battle" && !S.paused) {
+    S.acc += dt * S.speed;
+    let n = Math.floor(S.acc / S.info.dt);
+    if (n > 0) {
+      n = Math.min(n, 20);
+      S.acc = Math.min(S.acc - n * S.info.dt, S.info.dt);
+      S.prev = S.cur;
+      S.session.step(n);
+      S.cur = readF32(S.session.snapshot());
+      S.proj = readF32(S.session.projectiles());
+      S.status = JSON.parse(S.session.status());
+      const st = S.status;
+      $("clock").textContent = `${st.seconds.toFixed(1)} s · blue ${st.survivors[0]} · red ${st.survivors[1]}`;
+      if (st.done) endBattle();
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+boot().catch((err) => { console.error(err); setStatus("Failed to start: " + err.message); });

@@ -12,6 +12,8 @@ src/armiesgame/
   sim/     the rules: units.py (stats, counters), battle.py (tick loop),
            deployment.py, formations.py (presets), config.py
   tools/   runner.py (parallel batches), bench.py, balance.py
+  web_bridge.py   JSON/array API the browser calls
+web/       index.html, main.js, style.css (static; Python runs via Pyodide)
 tests/
 ```
 
@@ -26,6 +28,23 @@ tests/
 
 Range is edge to edge. **MARCH**: go for the nearest enemy. **HOLD**: stay at
 your post, but step out up to 4 units to fight enemies that come close.
+
+## Play in the browser
+
+```bash
+uv run armiesgame          # serves the repo, open http://127.0.0.1:8000/web/
+```
+
+The page loads Pyodide (Python 3.14 + numpy, from the jsDelivr CDN) and the
+same `src/armiesgame` files the tests use, so the browser and Python can't
+disagree about the rules. No build step.
+
+- Pick a side (Tab), a unit (1–4), an order (M/H), then click or drag in the
+  shaded zone. The brush slider paints blocks; right-drag erases.
+- **Set order** paints the current order onto existing units.
+- Presets, Random and "Copy to other side" fill a side quickly.
+- Space: fight / pause / back to deployment. Speed ½× to 4×.
+- HOLD units have a thick outline; MARCH units have a small arrow in front.
 
 ## Commands
 

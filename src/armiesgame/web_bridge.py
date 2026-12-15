@@ -1,0 +1,62 @@
+"""Thin API for the browser (Pyodide). Everything crosses the boundary as
+JSON strings or flat float32 numpy arrays, so the JS side stays simple."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+
+from .sim import PRESETS, UNIT_TYPES, Battle, BattleConfig, Deployment, preset, random_deployment
+
+
+class Session:
+    def __init__(self) -> None:
+        self.config = BattleConfig()
+        self.battle: Battle | None = None
+
+    def info(self) -> str:
+        c = self.config
+        return json.dumps({
+            "width": c.width, "height": c.height, "deploy_depth": c.deploy_depth,
+            "dt": c.dt, "max_ticks": c.max_ticks, "hold_leash": c.hold_leash,
+            "units": [
+                {"name": u.name, "cost": u.cost, "hp": u.hp, "damage": u.damage,
+                 "interval": u.attack_interval, "range": u.range, "speed": u.speed,
+                 "radius": u.radius, "ranged": u.ranged}
+                for u in UNIT_TYPES
+            ],
+            "presets": list(PRESETS),
+        })
+
+    def preset(self, name: str, team: int) -> str:
+        return json.dumps(preset(name, team, self.config).to_units())
+
+    def random_army(self, budget: int, team: int, seed: int) -> str:
+        dep = random_deployment(np.random.default_rng(seed), budget, team, self.config)
+        return json.dumps(dep.to_units())
+
+    def start(self, blue_json: str, red_json: str, seed: int) -> None:
+        blue = Deployment.from_units(json.loads(blue_json))
+        red = Deployment.from_units(json.loads(red_json))
+        self.battle = Battle(blue, red, seed=int(seed), config=self.config)
+
+    def step(self, n: int = 1) -> None:
+        for _ in range(int(n)):
+            self.battle.step()
+
+    def snapshot(self) -> np.ndarray:
+        return np.ascontiguousarray(self.battle.snapshot().reshape(-1))
+
+    def projectiles(self) -> np.ndarray:
+        return np.ascontiguousarray(self.battle.projectile_snapshot().reshape(-1))
+
+    def status(self) -> str:
+        b = self.battle
+        r = b.result()
+        return json.dumps({
+            "tick": b.tick, "seconds": b.tick * self.config.dt, "done": b.done,
+            "winner": r.winner, "survivors": r.survivors,
+            "initial_value": r.initial_value, "remaining_value": r.remaining_value,
+        })
+
