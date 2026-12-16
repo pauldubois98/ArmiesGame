@@ -43,6 +43,12 @@ The page loads Pyodide (Python 3.14 + numpy, from the jsDelivr CDN) and the
 same `src/armiesgame` files the tests use, so the browser and Python can't
 disagree about the rules. No build step.
 
+Loading: a first visit downloads ~9 MB from the CDN (Python runtime 3.4 MB,
+standard library 2.5 MB, numpy 2.9 MB); after that the browser cache serves
+them and startup takes ~1.5 s, almost all of it Python booting in WebAssembly.
+The console logs a breakdown (`[armies] ready …`). If you bump the Pyodide
+version, update the preload links in `web/index.html` too.
+
 - Pick a side (Tab), a unit (1–4), an order (M/H), then click or drag in the
   shaded zone. The brush slider paints blocks; right-drag erases.
 - **Hold for** sets how long new HOLD orders last (forever, or 2–60 s then
@@ -51,7 +57,7 @@ disagree about the rules. No build step.
 - Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
   that runs down like a clock during the battle.
 - Presets, Random and "Copy to other side" fill a side quickly.
-- Space: fight / pause / back to deployment. Speed ½× to 4× (1× = 4 simulated seconds per real second).
+- Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated seconds per real second).
 - MARCH units have a small arrow in front.
 
 ## Commands

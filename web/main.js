@@ -11,7 +11,8 @@ const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
 const SNAP_COLS = 9; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold), hold seconds left (-1 = none/forever)
-const BASE_SPEED = 4;  // simulated seconds per real second at "1×"
+const BASE_SPEED = 6;  // simulated seconds per real second at "1×"
+const STEP_BUDGET_MS = 25;  // max time per frame spent simulating; beyond it playback just runs slower
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("field");
@@ -31,19 +32,25 @@ const S = {
 // ---------------------------------------------------------------- startup
 
 async function boot() {
+  const t = [performance.now()];
+  // Fetch the game's Python files while Pyodide boots.
+  const sources = Promise.all(PY_FILES.map(async (f) => {
+    const res = await fetch(SRC + f);
+    if (!res.ok) throw new Error(`Could not fetch ${SRC + f}: ${res.status}`);
+    return [f, await res.text()];
+  }));
   const py = await loadPyodide();
+  t.push(performance.now());
   setStatus("Loading numpy…");
   await py.loadPackage("numpy");
+  t.push(performance.now());
   setStatus("Loading game rules…");
   const root = "/home/pyodide/armiesgame";
   py.FS.mkdirTree(root + "/sim");
-  for (const f of PY_FILES) {
-    const res = await fetch(SRC + f, { cache: "no-store" });
-    if (!res.ok) throw new Error(`Could not fetch ${SRC + f}: ${res.status}`);
-    py.FS.writeFile(`${root}/${f}`, await res.text());
-  }
+  for (const [f, text] of await sources) py.FS.writeFile(`${root}/${f}`, text);
   py.runPython("import sys; sys.path.insert(0, '/home/pyodide')");
   const bridge = py.pyimport("armiesgame.web_bridge");
+  t.push(performance.now());
   S.py = py;
   S.session = bridge.Session();
   S.info = JSON.parse(S.session.info());
@@ -54,6 +61,9 @@ async function boot() {
   S.armies[1] = loadPreset("shield wall", 1);
   $("preset").value = "shield wall";
   enterDeploy();
+  const ms = (i) => Math.round(t[i + 1] - t[i]);
+  console.info(`[armies] ready ${Math.round(performance.now())} ms after navigation: ` +
+    `pyodide ${ms(0)} ms, numpy ${ms(1)} ms, game sources + import ${ms(2)} ms`);
 }
 
 function setStatus(text) { $("status").textContent = text; }
@@ -478,12 +488,18 @@ function frame(t) {
   S.last = t;
   if (S.phase === "battle" && !S.paused) {
     S.acc += dt * S.speed * BASE_SPEED;
-    let n = Math.floor(S.acc / S.info.dt);
-    if (n > 0) {
-      n = Math.min(n, 20);
-      S.acc = Math.min(S.acc - n * S.info.dt, S.info.dt);
+    const want = Math.min(Math.floor(S.acc / S.info.dt), 400);
+    if (want > 0) {
+      // Step in small chunks until caught up or out of time for this frame.
+      let n = 0;
+      const t0 = performance.now();
       S.prev = S.cur;
-      S.session.step(n);
+      while (n < want && performance.now() - t0 < STEP_BUDGET_MS) {
+        const k = Math.min(8, want - n);
+        S.session.step(k);
+        n += k;
+      }
+      S.acc = Math.min(S.acc - n * S.info.dt, S.info.dt); // drop time we could not simulate
       S.cur = readF32(S.session.snapshot());
       S.proj = readF32(S.session.projectiles());
       S.status = JSON.parse(S.session.status());
