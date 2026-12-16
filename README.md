@@ -57,6 +57,9 @@ version, update the preload links in `web/index.html` too.
 - Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
   that runs down like a clock during the battle.
 - Presets, Random and "Copy to other side" fill a side quickly.
+- **Unit stats** (header button) opens a side panel: every stat per unit,
+  DPS and value per cost point (best in bold), the counter table, and the
+  rules. Click a column to select that unit.
 - Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated seconds per real second).
 - MARCH units have a small arrow in front.
 

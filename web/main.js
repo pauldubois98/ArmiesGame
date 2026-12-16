@@ -56,6 +56,7 @@ async function boot() {
   S.info = JSON.parse(S.session.info());
   layout();
   buildUnitList();
+  buildStatsPanel();
   for (const name of S.info.presets) $("preset").append(new Option(name, name));
   S.armies[0] = loadPreset("balanced", 0);
   S.armies[1] = loadPreset("shield wall", 1);
@@ -102,6 +103,125 @@ function buildUnitList() {
 function selectUnit(i) {
   S.unit = i;
   [...$("unit-list").children].forEach((b, j) => b.classList.toggle("on", j === i));
+  document.querySelectorAll("#stats [data-col]").forEach((c) => c.classList.toggle("sel", +c.dataset.col === i));
+}
+
+// ------------------------------------------------------------ stats panel
+
+function unitIcon(type, size = 44) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  drawBody(cv.getContext("2d"), size / 2, size / 2, size * 0.38, type, 0, 0, 1, "march", false);
+  return cv;
+}
+
+function buildStatsPanel() {
+  const U = S.info.units, B = S.info.bonus;
+  const fmt = (v, d = 1) => (Number.isInteger(v) ? String(v) : v.toFixed(d));
+  const name = (i) => U[i].name[0].toUpperCase() + U[i].name.slice(1);
+  const dps = (u) => u.damage / u.interval;
+  const strong = (i) => B[i].map((m, j) => (m > 1 ? `${name(j)} ×${m}` : null)).filter(Boolean).join(", ") || "—";
+  const weak = (i) => B.map((row, j) => (row[i] > 1 ? `${name(j)} ×${row[i]}` : null)).filter(Boolean).join(", ") || "—";
+
+  // [label, value(u, i), format, higher is better? (true / false / null = no highlight)]
+  const rows = [
+    ["Basics"],
+    ["Cost", (u) => u.cost, (v) => v, null],
+    ["Kind", (u) => (u.ranged ? "ranged" : "melee"), (v) => v, null],
+    ["Combat"],
+    ["HP", (u) => u.hp, fmt, true],
+    ["Damage", (u) => u.damage, fmt, true],
+    ["Attack every", (u) => u.interval, (v) => `${fmt(v)} s`, false],
+    ["DPS", dps, (v) => fmt(v, 2), true],
+    ["Range", (u) => u.range, fmt, true],
+    ["Projectile speed", (u) => u.projectile_speed || null, (v) => (v ? fmt(v) : "—"), null],
+    ["Movement"],
+    ["Speed", (u) => u.speed, fmt, true],
+    ["Body radius", (u) => u.radius, (v) => fmt(v, 2), null],
+    ["Value per cost point"],
+    ["HP / cost", (u) => u.hp / u.cost, (v) => fmt(v, 1), true],
+    ["DPS / cost", (u) => dps(u) / u.cost, (v) => fmt(v, 2), true],
+    ["Counters"],
+    ["Strong vs", (u, i) => strong(i), (v) => v, null, "text"],
+    ["Weak vs", (u, i) => weak(i), (v) => v, null, "text"],
+  ];
+
+  const table = $("stats-table");
+  table.innerHTML = "";
+  const head = table.createTHead().insertRow();
+  head.append(document.createElement("th"));
+  U.forEach((u, i) => {
+    const th = document.createElement("th");
+    th.dataset.col = i;
+    th.title = `Select ${u.name}`;
+    th.append(unitIcon(i), u.name);
+    th.onclick = () => selectUnit(i);
+    head.append(th);
+  });
+  const body = table.createTBody();
+  for (const [label, get, show, higher, cls] of rows) {
+    const tr = body.insertRow();
+    if (!get) {
+      tr.className = "group";
+      const td = tr.insertCell();
+      td.colSpan = U.length + 1;
+      td.textContent = label;
+      continue;
+    }
+    tr.insertCell().textContent = label;
+    const vals = U.map((u, i) => get(u, i));
+    const nums = vals.filter((v) => typeof v === "number");
+    const best = higher === null || nums.length < 2 ? null : higher ? Math.max(...nums) : Math.min(...nums);
+    vals.forEach((v, i) => {
+      const td = tr.insertCell();
+      td.dataset.col = i;
+      td.textContent = show(v);
+      if (cls) td.className = cls;
+      if (best !== null && v === best) td.classList.add("best");
+    });
+  }
+
+  const bt = $("bonus-table");
+  bt.innerHTML = "";
+  const bh = bt.createTHead().insertRow();
+  const corner = document.createElement("th");
+  corner.textContent = "hits →";
+  bh.append(corner);
+  U.forEach((u, j) => { const th = document.createElement("th"); th.append(unitIcon(j)); th.title = u.name; bh.append(th); });
+  const bb = bt.createTBody();
+  U.forEach((u, i) => {
+    const tr = bb.insertRow();
+    tr.insertCell().textContent = name(i);
+    B[i].forEach((m) => {
+      const td = tr.insertCell();
+      td.textContent = `×${m}`;
+      if (m > 1) td.className = "up";
+    });
+  });
+
+  const c = S.info;
+  $("rules").innerHTML = [
+    `Arena ${c.width} × ${c.height}; each side deploys in a ${c.deploy_depth}-deep strip.`,
+    `<b>March</b>: go for the nearest enemy and attack once in range.`,
+    `<b>Hold</b>: stay at the post; step out up to ${c.hold_leash} to fight enemies that come close. Timed holds then march.`,
+    `If nothing moves and no damage is dealt for ${c.stall_seconds} s, every holding unit marches.`,
+    `Battle ends when a side is wiped out; after ${(c.max_ticks * c.dt).toFixed(0)} s it is a draw.`,
+    `Each unit's first attack is randomly delayed (set by the battle seed), so armies do not strike in lockstep.`,
+  ].map((t) => `<li>${t}</li>`).join("");
+  selectUnit(S.unit);
+}
+
+$("stats-toggle").onclick = () => {
+  const panel = $("stats");
+  panel.hidden = !panel.hidden;
+  $("stats-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+  localStorage.setItem("armies.statsOpen", panel.hidden ? "0" : "1");
+};
+// Remember the user's choice; by default only open it when there is room for it.
+const statsPref = localStorage.getItem("armies.statsOpen");
+if (statsPref === "0" || (statsPref === null && window.innerWidth < 1200)) {
+  $("stats").hidden = true;
+  $("stats-toggle").setAttribute("aria-expanded", "false");
 }
 
 function segment(id, attr, onPick) {

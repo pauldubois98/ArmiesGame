@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from .sim import PRESETS, UNIT_TYPES, Battle, BattleConfig, Deployment, preset, random_deployment
+from .sim import BONUS, PRESETS, UNIT_TYPES, Battle, BattleConfig, Deployment, preset, random_deployment
 
 
 class Session:
@@ -20,10 +20,11 @@ class Session:
         return json.dumps({
             "width": c.width, "height": c.height, "deploy_depth": c.deploy_depth,
             "dt": c.dt, "max_ticks": c.max_ticks, "hold_leash": c.hold_leash,
+            "stall_seconds": c.stall_seconds, "bonus": BONUS.tolist(),
             "units": [
                 {"name": u.name, "cost": u.cost, "hp": u.hp, "damage": u.damage,
                  "interval": u.attack_interval, "range": u.range, "speed": u.speed,
-                 "radius": u.radius, "ranged": u.ranged}
+                 "radius": u.radius, "ranged": u.ranged, "projectile_speed": u.projectile_speed}
                 for u in UNIT_TYPES
             ],
             "presets": list(PRESETS),
