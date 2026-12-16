@@ -56,7 +56,7 @@ class Session:
         r = b.result()
         return json.dumps({
             "tick": b.tick, "seconds": b.tick * self.config.dt, "done": b.done,
-            "winner": r.winner, "survivors": r.survivors,
+            "winner": r.winner, "survivors": r.survivors, "stall_broken": b.stall_broken,
             "initial_value": r.initial_value, "remaining_value": r.remaining_value,
         })
 

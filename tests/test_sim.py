@@ -55,7 +55,7 @@ def test_slingers_shoot_projectiles():
 
 
 def test_hold_units_stay_near_post():
-    config = BattleConfig()
+    config = BattleConfig(stall_seconds=0)  # stalemate breaker off: test HOLD on its own
     blue = block(PIKEMAN, 5, 10, MID, cols=1, order=HOLD)
     red = block(SLINGER, 5, 10, MID, cols=1, order=HOLD).mirrored(config.width)
     b = Battle(blue, red, seed=0, config=config)
@@ -66,9 +66,35 @@ def test_hold_units_stay_near_post():
     assert moved.max() <= config.hold_leash + 0.1  # nobody wanders off: the armies are too far apart
 
 
-def test_hold_vs_hold_out_of_range_times_out():
-    r = Battle(block(PIKEMAN, 3, 5, MID, 1, HOLD), block(PIKEMAN, 3, 5, MID, 1, HOLD).mirrored(C.width)).run()
+def test_hold_vs_hold_out_of_range_times_out_without_breaker():
+    config = BattleConfig(stall_seconds=0)
+    r = Battle(block(PIKEMAN, 3, 5, MID, 1, HOLD), block(PIKEMAN, 3, 5, MID, 1, HOLD).mirrored(C.width),
+               config=config).run()
     assert r.winner is None and r.ticks == C.max_ticks
+
+
+def test_stalemate_breaker_makes_holding_armies_fight():
+    b = Battle(preset("shield wall"), preset("shield wall", RED), seed=0)
+    r = b.run()
+    assert b.stall_broken
+    assert r.ticks < C.max_ticks  # resolved, not a timeout
+    assert min(r.survivors) == 0
+
+
+def test_stalemate_breaker_waits_for_stall_seconds():
+    b = Battle(block(PIKEMAN, 3, 5, MID, 1, HOLD), block(PIKEMAN, 3, 5, MID, 1, HOLD).mirrored(C.width), seed=0)
+    for _ in range(int(C.stall_seconds / C.dt) - 2):
+        b.step()
+    assert not b.stall_broken and (b.order == HOLD).all()
+    for _ in range(5):
+        b.step()
+    assert b.stall_broken and (b.order == MARCH).all()
+
+
+def test_marching_armies_never_trigger_breaker():
+    b = Battle(preset("horde"), preset("balanced", RED), seed=0)
+    b.run()
+    assert not b.stall_broken
 
 
 def test_units_stay_inside_arena():

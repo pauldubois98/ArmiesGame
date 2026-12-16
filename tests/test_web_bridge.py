@@ -11,7 +11,7 @@ def test_session_roundtrip():
     red = s.random_army(60, 1, seed=3)
     s.start(blue, red, 5)
     n = len(json.loads(blue)) + len(json.loads(red))
-    assert s.snapshot().shape == (n * 7,)
+    assert s.snapshot().shape == (n * 8,)
     s.step(100)
     st = json.loads(s.status())
     assert st["tick"] == 100

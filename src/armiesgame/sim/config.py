@@ -14,6 +14,7 @@ class BattleConfig:
     max_ticks: int = 2400  # 120 s, then the battle is a draw
     deploy_depth: float = 18.0  # width of each side's deployment zone
     hold_leash: float = 4.0  # how far a HOLD unit may leave its post to fight
+    stall_seconds: float = 3.0  # nothing moving, no damage for this long -> every HOLD unit switches to MARCH (0 = never)
     separation: float = 0.5  # fraction of overlap resolved per tick
     cooldown_jitter: bool = True  # randomise first attack so armies don't strike in lockstep
     max_units_per_side: int = 0  # 0 = unlimited

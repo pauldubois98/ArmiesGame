@@ -28,6 +28,8 @@ tests/
 
 Range is edge to edge. **MARCH**: go for the nearest enemy. **HOLD**: stay at
 your post, but step out up to 4 units to fight enemies that come close.
+If nothing moves and no damage is dealt for 3 s (e.g. both armies hold out of
+reach), every HOLD unit switches to MARCH so the battle can't stall.
 
 ## Play in the browser
 

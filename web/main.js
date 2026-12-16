@@ -10,7 +10,7 @@ const PY_FILES = [
 const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
-const SNAP_COLS = 7; // x, y, hp, type, team, alive, facing
+const SNAP_COLS = 8; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold)
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("field");
@@ -185,6 +185,7 @@ function startBattle() {
   S.proj = readF32(S.session.projectiles());
   S.status = JSON.parse(S.session.status());
   S.acc = 0;
+  S.stallShown = false;
   S.phase = "battle";
   setStatus(`Battle · seed ${S.seed}`);
   refreshPanel();
@@ -410,7 +411,7 @@ function draw() {
       if (alive !== (pass === 1)) continue;
       const x = P[k] + (C[k] - P[k]) * a, y = P[k + 1] + (C[k + 1] - P[k + 1]) * a;
       const type = C[k + 3], team = C[k + 4];
-      const order = S.armies[team][team === 0 ? i : i - S.armies[0].length]?.order ?? "march";
+      const order = C[k + 7] > 0.5 ? "hold" : "march";
       drawBody(ctx, ox + x * s, oy + y * s, units[type].radius * s, type, team, C[k + 6], C[k + 2], order, !alive);
     }
     const Q = S.proj;
@@ -441,6 +442,10 @@ function frame(t) {
       S.status = JSON.parse(S.session.status());
       const st = S.status;
       $("clock").textContent = `${st.seconds.toFixed(1)} s · blue ${st.survivors[0]} · red ${st.survivors[1]}`;
+      if (st.stall_broken && !S.stallShown) {
+        S.stallShown = true;
+        setStatus(`Battle · seed ${S.seed} · stalemate: every unit on HOLD now marches`);
+      }
       if (st.done) endBattle();
     }
   }

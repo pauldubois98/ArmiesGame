@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .config import BLUE, HOLD, RED, BattleConfig
+from .config import BLUE, HOLD, MARCH, RED, BattleConfig
 from .deployment import Deployment
 from .units import BONUS, COST, DAMAGE, HP, INTERVAL, MASS, PROJ_SPEED, RADIUS, RANGE, RANGED, SPEED
 
@@ -74,6 +74,8 @@ class Battle:
         self.p_team = np.zeros(0, dtype=np.int64)
 
         self.tick = 0
+        self.stall_ticks = 0  # consecutive ticks with no movement and no damage
+        self.stall_broken = False  # True once HOLD units were ordered to MARCH to break a stalemate
         self.initial_value = (int(COST[blue.types].sum()), int(COST[red.types].sum()))
         self.damage_dealt = np.zeros(2)
 
@@ -121,9 +123,9 @@ class Battle:
         return h.hexdigest()
 
     def snapshot(self) -> np.ndarray:
-        """float32 rows: x, y, hp fraction, type, team, alive, facing."""
+        """float32 rows: x, y, hp fraction, type, team, alive, facing, order."""
         return np.column_stack(
-            [self.pos, self.hp / self.max_hp, self.utype, self.team, self.alive, self.facing]
+            [self.pos, self.hp / self.max_hp, self.utype, self.team, self.alive, self.facing, self.order]
         ).astype(np.float32)
 
     def projectile_snapshot(self) -> np.ndarray:
@@ -204,6 +206,7 @@ class Battle:
                 newP[hp_idx] = anchor[hold][too_far] + off[too_far] / lo[too_far, None] * c.hold_leash
         self.pos[idx] = newP
         self._clamp_to_arena()
+        moved = float(np.abs(self.pos[idx] - P).max()) if m else 0.0
 
         # --- attacks
         cd = self.cooldown[idx] - dt
@@ -244,6 +247,16 @@ class Battle:
         self.hp -= incoming
         self.alive &= self.hp > 0.0
         self.tick += 1
+
+        # --- stalemate breaker: e.g. both armies on HOLD, out of each other's reach
+        quiet = moved < 1e-3 and not incoming.any() and not len(self.p_target)
+        self.stall_ticks = self.stall_ticks + 1 if quiet else 0
+        if c.stall_seconds > 0 and self.stall_ticks * dt >= c.stall_seconds:
+            holding = self.alive & (self.order == HOLD)
+            if holding.any():
+                self.order[holding] = MARCH
+                self.stall_broken = True
+            self.stall_ticks = 0
 
     def _clamp_to_arena(self) -> None:
         c = self.config
