@@ -7,7 +7,11 @@ import json
 
 import numpy as np
 
-from .sim import BONUS, PRESETS, UNIT_TYPES, Battle, BattleConfig, Deployment, preset, random_deployment
+from .sim import (
+    BONUS, MAP_PRESETS, PRESETS, TERRAIN_NAMES, UNIT_TYPES, Battle, BattleConfig, Deployment, Terrain, map_preset,
+    preset, random_deployment,
+)
+from .sim.terrain import DEALT_MULT, IMPASSABLE, RANGED_TAKEN_MULT, SPEED_MULT
 
 
 class Session:
@@ -28,7 +32,17 @@ class Session:
                 for u in UNIT_TYPES
             ],
             "presets": list(PRESETS),
+            "terrains": [
+                {"name": name, "impassable": bool(IMPASSABLE[i]), "speed": SPEED_MULT[i].tolist(),
+                 "dealt": DEALT_MULT[i].tolist(), "ranged_taken": float(RANGED_TAKEN_MULT[i])}
+                for i, name in enumerate(TERRAIN_NAMES)
+            ],
+            "maps": MAP_PRESETS,
         })
+
+    def map(self, name: str) -> str:
+        """A preset map as JSON: a list of rows (top first), one digit per cell."""
+        return json.dumps(map_preset(name, int(self.config.width), int(self.config.height)).to_rows())
 
     def preset(self, name: str, team: int) -> str:
         return json.dumps(preset(name, team, self.config).to_units())
@@ -37,10 +51,11 @@ class Session:
         dep = random_deployment(np.random.default_rng(seed), budget, team, self.config)
         return json.dumps(dep.to_units())
 
-    def start(self, blue_json: str, red_json: str) -> None:
+    def start(self, blue_json: str, red_json: str, terrain_json: str | None = None) -> None:
         blue = Deployment.from_units(json.loads(blue_json))
         red = Deployment.from_units(json.loads(red_json))
-        self.battle = Battle(blue, red, config=self.config)
+        terrain = Terrain.from_rows(json.loads(terrain_json)) if terrain_json else None
+        self.battle = Battle(blue, red, config=self.config, terrain=terrain)
 
     def step(self, n: int = 1) -> None:
         for _ in range(int(n)):

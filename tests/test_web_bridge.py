@@ -30,3 +30,14 @@ def test_info_has_stats_panel_fields():
     assert len(info["bonus"]) == 4 and all(len(r) == 4 for r in info["bonus"])
     assert info["bonus"][1][3] == 1.5  # pikeman vs rider
     assert info["stall_seconds"] > 0 and "projectile_speed" in info["units"][2]
+
+
+def test_terrain_through_the_bridge():
+    s = Session()
+    info = json.loads(s.info())
+    assert [t["name"] for t in info["terrains"]] == ["plain", "forest", "river", "bridge", "rocks"]
+    rows = json.loads(s.map("river crossing"))
+    assert len(rows) == info["height"] and len(rows[0]) == info["width"]
+    s.start(s.preset("balanced", 0), s.preset("horde", 1), json.dumps(rows))
+    s.step(50)
+    assert not s.battle.terrain.is_plain

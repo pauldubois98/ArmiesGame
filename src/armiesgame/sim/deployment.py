@@ -108,7 +108,8 @@ def zone(team: int, config: BattleConfig) -> tuple[float, float, float, float]:
     return (config.width - config.deploy_depth, 0.0, config.width, config.height)
 
 
-def validate(dep: Deployment, team: int, config: BattleConfig, budget: int | None = None) -> list[str]:
+def validate(dep: Deployment, team: int, config: BattleConfig, budget: int | None = None,
+             terrain=None) -> list[str]:
     """Return a list of problems (empty if the deployment is legal)."""
     errors = []
     x0, y0, x1, y1 = zone(team, config)
@@ -116,6 +117,11 @@ def validate(dep: Deployment, team: int, config: BattleConfig, budget: int | Non
     outside = ~((x >= x0) & (x <= x1) & (y >= y0) & (y <= y1))
     if outside.any():
         errors.append(f"{int(outside.sum())} unit(s) outside the deployment zone")
+    if terrain is not None and len(dep):
+        cpos = dep.xy - np.array([config.width / 2, 0.0])
+        stuck = terrain.blocked(cpos)
+        if stuck.any():
+            errors.append(f"{int(stuck.sum())} unit(s) on impassable ground (river or rocks)")
     if budget is not None and dep.cost() > budget:
         errors.append(f"cost {dep.cost()} exceeds budget {budget}")
     if config.max_units_per_side and len(dep) > config.max_units_per_side:

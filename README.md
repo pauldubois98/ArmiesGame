@@ -10,6 +10,7 @@ training.
 ```
 src/armiesgame/
   sim/     the rules: units.py (stats, counters), battle.py (tick loop),
+           terrain.py (map, terrain effects, flow-field paths),
            deployment.py, formations.py (presets), config.py
   tools/   runner.py (parallel batches), bench.py, balance.py
   web_bridge.py   JSON/array API the browser calls
@@ -36,7 +37,26 @@ reach), every HOLD unit switches to MARCH so the battle can't stall.
 Battles have no randomness: the same two deployments always play out the
 same way, so a battle is replayed from its two deployments alone.
 An army facing its own mirror image always draws: the simulation is exactly
-symmetric left/right, down to the last bit.
+symmetric left/right, down to the last bit (on a symmetric map).
+
+## Terrain
+
+The arena is a 60 × 40 grid of 1×1 terrain cells:
+
+| Terrain | Effect |
+|---|---|
+| Plain | none |
+| Forest | speed ×0.8 militia and slinger, ×0.6 pikeman, ×0.45 rider; projectile damage taken ×0.5 (cover); pikemen deal ×0.7 and riders ×0.6 when attacking from it |
+| River | impassable; projectiles fly over |
+| Bridge | plain ground across a river |
+| Rocks | impassable; projectiles fly over |
+
+Units walk straight at their target. When the straight line crosses a river
+or rocks, they follow a distance map (flow field, updated every second) to
+the nearest reachable enemy, e.g. over a bridge. With no way across, they walk
+up to the obstacle (slingers can then shoot over it), and if nothing can
+happen any more the battle ends as a draw. Units can't be placed on rivers or
+rocks. Obstacles make a step about 2.5× slower.
 
 ## Play in the browser
 
@@ -62,6 +82,11 @@ version, update the preload links in `web/index.html` too.
 - Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
   that runs down like a clock during the battle.
 - Presets, Random and "Copy to other side" fill a side quickly.
+- **Map**: pick a terrain (or press `t` for the Terrain tool) and paint with
+  the brush; right-drag paints plain. *Symmetric painting* (on by default)
+  mirrors each stroke so neither side gets better ground. Five preset maps,
+  *Mirror map* and *Clear map*. The map is saved in the browser. Hover a
+  terrain cell to see its effects; the stats panel has a terrain table.
 - **Unit stats** (header button) opens a side panel: every stat per unit,
   DPS and value per cost point (best in bold), the counter table, and the
   rules. Click a column to select that unit.

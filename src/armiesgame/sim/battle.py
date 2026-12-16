@@ -21,6 +21,7 @@ import numpy as np
 
 from .config import BLUE, HOLD, MARCH, RED, BattleConfig
 from .deployment import Deployment
+from .terrain import DEALT_MULT, RANGED_TAKEN_MULT, SPEED_MULT, Terrain
 from .units import BONUS, COST, DAMAGE, HP, INTERVAL, MASS, PROJ_SPEED, RADIUS, RANGE, RANGED, SPEED
 
 GRID = 1024  # starting x is snapped to multiples of 1/GRID
@@ -45,9 +46,19 @@ class BattleResult:
 
 
 class Battle:
-    def __init__(self, blue: Deployment, red: Deployment, config: BattleConfig | None = None):
-        # Fully deterministic: the same two deployments always give the same battle.
+    FLOW_EVERY = 20  # ticks between flow-field updates (1 s)
+
+    def __init__(self, blue: Deployment, red: Deployment, config: BattleConfig | None = None,
+                 terrain: Terrain | None = None):
+        # Fully deterministic: the same deployments and map always give the same battle.
         self.config = c = config or BattleConfig()
+        if terrain is None:
+            terrain = Terrain.plain(c.width, c.height)
+        if terrain.grid.shape != (int(c.width), int(c.height)):
+            raise ValueError(f"terrain is {terrain.grid.shape}, arena is {(c.width, c.height)}")
+        self.terrain = terrain
+        self._flow: dict[int, tuple[int, np.ndarray]] = {}  # team -> (tick computed, distance field)
+        self.deadlock = False  # nothing can move or fight any more
         dep = blue + red
         n = len(dep)
         self.n = n
@@ -102,6 +113,7 @@ class Battle:
     def done(self) -> bool:
         return (
             self.tick >= self.config.max_ticks
+            or self.deadlock
             or self.alive_count(BLUE) == 0
             or self.alive_count(RED) == 0
         )
@@ -190,7 +202,9 @@ class Battle:
         self.facing[idx] = np.arctan2(dir_t[:, 1], dir_t[:, 0])
 
         rng_ = self.range[idx]
-        spd = self.speed[idx] * dt
+        ut = self.utype[idx]
+        ground = self.terrain.at(P)
+        spd = self.speed[idx] * SPEED_MULT[ground, ut] * dt
         in_range = tdist <= rng_
 
         # --- movement
@@ -202,6 +216,22 @@ class Battle:
 
         step_len = np.where(in_range, 0.0, np.minimum(spd, tdist - 0.8 * rng_))
         move = dir_t * np.where(engage, step_len, 0.0)[:, None]
+
+        # Around obstacles: if the straight line to the target is blocked,
+        # follow the team's flow field towards the nearest reachable enemy.
+        if self.terrain.has_obstacles:
+            walking = engage & ~in_range
+            if walking.any():
+                wi = np.flatnonzero(walking)
+                detour = wi[self.terrain.line_blocked(P[wi], self.cpos[tg[wi]])]
+                for team in (BLUE, RED):
+                    k = detour[T[detour] == team]
+                    if len(k):
+                        flow = self.terrain.descent(self._flow_field(team), P[k])
+                        # No way round (e.g. no bridge): keep walking straight up
+                        # to the obstacle; ranged units may then be in range.
+                        way = (flow != 0).any(axis=1)
+                        move[k[way]] = flow[way] * spd[k[way]][:, None]
 
         # HOLD units with nothing to fight walk back to their post.
         home = hold & ~engage
@@ -243,6 +273,18 @@ class Battle:
             if too_far.any():
                 hp_idx = np.flatnonzero(hold)[too_far]
                 newP[hp_idx] = anchor[hold][too_far] + off[too_far] / lo[too_far, None] * c.hold_leash
+        if self.terrain.has_obstacles:
+            # Don't walk into rivers or rocks: slide along them if possible.
+            bad = self.terrain.blocked(newP) & ~self.terrain.blocked(P)
+            if bad.any():
+                b = np.flatnonzero(bad)
+                for keep_x, keep_y in ((False, True), (True, False), (True, True)):
+                    cand = np.column_stack([(P if keep_x else newP)[b, 0], (P if keep_y else newP)[b, 1]])
+                    ok = ~self.terrain.blocked(cand)
+                    newP[b[ok]] = cand[ok]
+                    b = b[~ok]
+                    if not len(b):
+                        break
         self.cpos[idx] = newP
         self._clamp_to_arena()
         moved = float(np.abs(self.cpos[idx] - P).max()) if m else 0.0
@@ -250,8 +292,7 @@ class Battle:
         # --- attacks
         cd = self.cooldown[idx] - dt
         ready = in_range & (cd <= 0.0)
-        ut = self.utype[idx]
-        dmg = DAMAGE[ut] * BONUS[ut, self.utype[tg]]
+        dmg = DAMAGE[ut] * BONUS[ut, self.utype[tg]] * DEALT_MULT[ground, ut]
         rng_mask = self.ranged[idx]
         melee = ready & ~rng_mask
         np.add.at(incoming, tg[melee], dmg[melee])
@@ -273,8 +314,9 @@ class Battle:
             stride = self.p_speed * dt
             live = self.alive[self.p_target]
             hit = live & (pd <= stride + self.radius[self.p_target])
-            np.add.at(incoming, self.p_target[hit], self.p_damage[hit])
-            np.add.at(self.damage_dealt, self.p_team[hit], self.p_damage[hit])
+            landed = self.p_damage[hit] * RANGED_TAKEN_MULT[self.terrain.at(self.cpos[self.p_target[hit]])]
+            np.add.at(incoming, self.p_target[hit], landed)
+            np.add.at(self.damage_dealt, self.p_team[hit], landed)
             keep = live & ~hit
             self.p_pos = (self.p_pos + vec / np.maximum(pd, 1e-9)[:, None] * stride[:, None])[keep]
             self.p_target = self.p_target[keep]
@@ -295,7 +337,21 @@ class Battle:
             if holding.any():
                 self.order[holding] = MARCH
                 self.stall_broken = True
+            else:
+                self.deadlock = True  # e.g. the armies can't reach each other: a draw
             self.stall_ticks = 0
+
+    def _flow_field(self, team: int) -> np.ndarray:
+        """Walking cost to the nearest enemy of `team`, refreshed every FLOW_EVERY ticks."""
+        cached = self._flow.get(team)
+        if cached is None or self.tick - cached[0] >= self.FLOW_EVERY:
+            enemies = self.alive & (self.team != team)
+            ix, iy = self.terrain.cells(self.cpos[enemies])
+            sources = np.zeros(self.terrain.grid.shape, dtype=bool)
+            sources[ix, iy] = True
+            cached = (self.tick, self.terrain.distance_field(sources))
+            self._flow[team] = cached
+        return cached[1]
 
     def _clamp_to_arena(self) -> None:
         c = self.config

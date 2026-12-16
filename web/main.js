@@ -5,8 +5,11 @@ const SRC = "../src/armiesgame/";
 const PY_FILES = [
   "__init__.py", "web_bridge.py",
   "sim/__init__.py", "sim/battle.py", "sim/config.py",
-  "sim/deployment.py", "sim/formations.py", "sim/units.py",
+  "sim/deployment.py", "sim/formations.py", "sim/terrain.py", "sim/units.py",
 ];
+// Terrain ids match sim/terrain.py: plain, forest, river, bridge, rocks.
+const TERRAIN_COLORS = ["#dfe4cc", "#7fa060", "#6fa3cf", "#b08a5a", "#9a958c"];
+const PLAIN = 0, RIVER = 2, BRIDGE = 3, ROCKS = 4;
 const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
@@ -27,6 +30,8 @@ const S = {
   prev: null, cur: null, proj: null, status: null,
   view: { scale: 1, ox: 0, oy: 0, dpr: 1 },
   mouse: null, drag: 0, lastPaint: null, // drag: 0 none, 1 left, 2 right
+  terrain: null,                // Uint8Array, cell (ix, iy) at ix * height + iy
+  paint: 1, symPaint: true, terrainCanvas: null, terrainDirty: true,
 };
 
 // ---------------------------------------------------------------- startup
@@ -58,9 +63,15 @@ async function boot() {
   buildUnitList();
   buildStatsPanel();
   for (const name of S.info.presets) $("preset").append(new Option(name, name));
+  for (const name of S.info.maps) $("map-preset").append(new Option(name, name));
+  buildTerrainList();
+  const savedMap = localStorage.getItem("armies.map");
+  try { setTerrainRows(savedMap ? JSON.parse(savedMap) : JSON.parse(S.session.map("open field"))); }
+  catch { setTerrainRows(JSON.parse(S.session.map("open field"))); }
   S.armies[0] = loadPreset("balanced", 0);
   S.armies[1] = loadPreset("shield wall", 1);
   $("preset").value = "shield wall";
+  for (const t of [0, 1]) S.armies[t] = S.armies[t].filter((u) => !blockedAt(u.x, u.y));
   enterDeploy();
   const ms = (i) => Math.round(t[i + 1] - t[i]);
   console.info(`[armies] ready ${Math.round(performance.now())} ms after navigation: ` +
@@ -104,6 +115,143 @@ function selectUnit(i) {
   S.unit = i;
   [...$("unit-list").children].forEach((b, j) => b.classList.toggle("on", j === i));
   document.querySelectorAll("#stats [data-col]").forEach((c) => c.classList.toggle("sel", +c.dataset.col === i));
+}
+
+// ---------------------------------------------------------------- terrain
+
+function setTerrainRows(rows) {
+  const { width: W, height: H } = S.info;
+  if (rows.length !== H || rows.some((r) => r.length !== W)) throw new Error("map has the wrong size");
+  S.terrain = new Uint8Array(W * H);
+  for (let iy = 0; iy < H; iy++) for (let ix = 0; ix < W; ix++) S.terrain[ix * H + iy] = +rows[iy][ix];
+  terrainChanged();
+}
+
+function terrainRows() {
+  const { width: W, height: H } = S.info;
+  const rows = [];
+  for (let iy = 0; iy < H; iy++) {
+    let r = "";
+    for (let ix = 0; ix < W; ix++) r += S.terrain[ix * H + iy];
+    rows.push(r);
+  }
+  return rows;
+}
+
+function terrainChanged() {
+  S.terrainDirty = true;
+  localStorage.setItem("armies.map", JSON.stringify(terrainRows()));
+  // Units can't stand in rivers or on rocks.
+  for (const t of [0, 1]) S.armies[t] = S.armies[t].filter((u) => !blockedAt(u.x, u.y));
+  if (S.phase === "deploy") refreshPanel();
+}
+
+// Same cell rule as the simulation: on the left half a cell boundary belongs to the cell further left.
+function cellX(x) { const W = S.info.width; return x >= W / 2 ? Math.floor(x) : W - 1 - Math.floor(W - x); }
+function terrainAt(x, y) {
+  const { width: W, height: H } = S.info;
+  const ix = Math.min(Math.max(cellX(x), 0), W - 1), iy = Math.min(Math.max(Math.floor(y), 0), H - 1);
+  return S.terrain[ix * H + iy];
+}
+function blockedAt(x, y) { return S.info.terrains[terrainAt(x, y)].impassable; }
+
+function buildTerrainList() {
+  const list = $("terrain-list");
+  S.info.terrains.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.className = "terrain-btn" + (i === S.paint ? " on" : "");
+    b.innerHTML = `<span class="swatch" style="background:${TERRAIN_COLORS[i]}"></span>${t.name}`;
+    b.title = terrainHelp(i);
+    b.onclick = () => selectPaint(i);
+    list.append(b);
+  });
+}
+
+function selectPaint(i) {
+  S.paint = i;
+  [...$("terrain-list").children].forEach((b, j) => b.classList.toggle("on", j === i));
+  S.tool = "terrain"; setTool("terrain");
+}
+
+function terrainHelp(i) {
+  const t = S.info.terrains[i], U = S.info.units;
+  if (t.impassable) return `${t.name}: impassable; projectiles fly over it`;
+  const fx = [];
+  if (t.speed.some((v) => v !== 1)) fx.push("speed " + U.map((u, k) => `${u.name} ×${t.speed[k]}`).join(", "));
+  if (t.ranged_taken !== 1) fx.push(`projectile damage taken ×${t.ranged_taken}`);
+  const dealt = U.map((u, k) => [u.name, t.dealt[k]]).filter(([, v]) => v !== 1);
+  if (dealt.length) fx.push("damage dealt " + dealt.map(([n, v]) => `${n} ×${v}`).join(", "));
+  return `${t.name}: ${fx.length ? fx.join("; ") : "no effect"}`;
+}
+
+function paintTerrain(p, kind) {
+  const { width: W, height: H } = S.info;
+  const r = Math.max(S.brush, 0.5);
+  let changed = false;
+  for (let ix = Math.floor(p.x - r); ix <= Math.floor(p.x + r); ix++)
+    for (let iy = Math.floor(p.y - r); iy <= Math.floor(p.y + r); iy++) {
+      if (ix < 0 || iy < 0 || ix >= W || iy >= H) continue;
+      const single = S.brush <= 0.5; // smallest brush: exactly the cell under the cursor
+      if (single ? ix !== Math.floor(p.x) || iy !== Math.floor(p.y) : Math.hypot(ix + 0.5 - p.x, iy + 0.5 - p.y) > r) continue;
+      for (const jx of S.symPaint ? [ix, W - 1 - ix] : [ix]) {
+        if (S.terrain[jx * H + iy] !== kind) { S.terrain[jx * H + iy] = kind; changed = true; }
+      }
+    }
+  if (changed) terrainChanged();
+}
+
+function renderTerrain() {
+  // Cache the map in an offscreen canvas; redraw only when it or the view changes.
+  const { scale: s, ox, oy } = S.view;
+  const { width: W, height: H } = S.info;
+  if (!S.terrainCanvas) S.terrainCanvas = document.createElement("canvas");
+  const cv = S.terrainCanvas;
+  if (cv.width !== canvas.width || cv.height !== canvas.height) { cv.width = canvas.width; cv.height = canvas.height; S.terrainDirty = true; }
+  if (!S.terrainDirty) return cv;
+  S.terrainDirty = false;
+  const c = cv.getContext("2d");
+  c.clearRect(0, 0, cv.width, cv.height);
+  const T = S.terrain;
+  const cell = (ix, iy) => (ix < 0 || iy < 0 || ix >= W || iy >= H ? -1 : T[ix * H + iy]);
+  for (let ix = 0; ix < W; ix++) for (let iy = 0; iy < H; iy++) {
+    const k = T[ix * H + iy];
+    if (k === PLAIN) continue;
+    const x = ox + ix * s, y = oy + iy * s;
+    c.fillStyle = TERRAIN_COLORS[k === BRIDGE ? RIVER : k];
+    c.fillRect(x - 0.5, y - 0.5, s + 1, s + 1);
+    const hash = ((ix * 73856093) ^ (iy * 19349663)) >>> 0;
+    if (k === 1) { // forest: a couple of tree crowns per cell
+      c.fillStyle = "#4f7a3a";
+      for (const [dx, dy] of [[0.3, 0.35], [0.72, 0.7]]) {
+        const jx = ((hash >> 3) % 7) / 40, jy = ((hash >> 7) % 7) / 40;
+        c.beginPath(); c.arc(x + (dx + jx) * s, y + (dy + jy) * s, s * 0.24, 0, Math.PI * 2); c.fill();
+      }
+    } else if (k === RIVER) { // a few ripples
+      if (hash % 3 === 0) {
+        c.strokeStyle = "rgba(255,255,255,0.35)"; c.lineWidth = Math.max(1, s * 0.06);
+        c.beginPath(); c.moveTo(x + s * 0.2, y + s * 0.5); c.quadraticCurveTo(x + s * 0.5, y + s * 0.3, x + s * 0.8, y + s * 0.5); c.stroke();
+      }
+    } else if (k === BRIDGE) { // planks across the water
+      const vertical = cell(ix, iy - 1) === BRIDGE || cell(ix, iy + 1) === BRIDGE;
+      const across = (cell(ix - 1, iy) === RIVER || cell(ix + 1, iy) === RIVER) && !vertical;
+      c.fillStyle = TERRAIN_COLORS[BRIDGE];
+      c.fillRect(x - 0.5, y - 0.5, s + 1, s + 1);
+      c.strokeStyle = "rgba(70,45,20,0.45)"; c.lineWidth = Math.max(1, s * 0.05);
+      c.beginPath();
+      for (let q = 1; q < 4; q++) {
+        if (across) { c.moveTo(x + q * s / 4, y); c.lineTo(x + q * s / 4, y + s); }
+        else { c.moveTo(x, y + q * s / 4); c.lineTo(x + s, y + q * s / 4); }
+      }
+      c.stroke();
+    } else if (k === ROCKS) {
+      c.fillStyle = "#7c776e";
+      const jx = ((hash >> 4) % 5) / 25;
+      c.beginPath(); c.arc(x + (0.38 + jx) * s, y + 0.42 * s, s * 0.28, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#b3aea4";
+      c.beginPath(); c.arc(x + (0.3 + jx) * s, y + 0.34 * s, s * 0.1, 0, Math.PI * 2); c.fill();
+    }
+  }
+  return cv;
 }
 
 // ------------------------------------------------------------ stats panel
@@ -199,6 +347,39 @@ function buildStatsPanel() {
     });
   });
 
+  const tt = $("terrain-table");
+  tt.innerHTML = "";
+  const thr = tt.insertRow();
+  thr.insertCell().textContent = "";
+  U.forEach((u, i) => { const th = document.createElement("th"); th.dataset.col = i; th.append(unitIcon(i, 26)); th.title = u.name; thr.append(th); });
+  S.info.terrains.forEach((t, k) => {
+    const tr = tt.insertRow();
+    const name = tr.insertCell();
+    name.className = "name";
+    name.innerHTML = `<span class="swatch" style="background:${TERRAIN_COLORS[k]}"></span>${t.name}`;
+    name.title = terrainHelp(k);
+    if (t.impassable) {
+      const td = tr.insertCell(); td.colSpan = U.length; td.className = "fx"; td.textContent = "impassable";
+      return;
+    }
+    U.forEach((u, i) => {
+      const td = tr.insertCell();
+      td.dataset.col = i;
+      td.textContent = "×" + t.speed[i];
+      if (t.speed[i] < 1) td.className = "slow";
+      const extra = [];
+      if (t.dealt[i] !== 1) extra.push(`deals ×${t.dealt[i]}`);
+      if (t.ranged_taken !== 1) extra.push(`takes ×${t.ranged_taken} from projectiles`);
+      td.title = `${u.name} on ${t.name}: speed ×${t.speed[i]}` + (extra.length ? "; " + extra.join("; ") : "");
+      if (t.dealt[i] !== 1) td.textContent += ` · dmg ×${t.dealt[i]}`;
+    });
+  });
+  const cover = S.info.terrains.filter((t) => t.ranged_taken !== 1).map((t) => `${t.name} (×${t.ranged_taken})`);
+  if (cover.length) {
+    const tr = tt.insertRow(); const td = tr.insertCell(); td.colSpan = U.length + 1; td.className = "fx";
+    td.textContent = `Cover: projectile damage taken in ${cover.join(", ")}.`;
+  }
+
   const c = S.info;
   $("rules").innerHTML = [
     `Arena ${c.width} × ${c.height}; each side deploys in a ${c.deploy_depth}-deep strip.`,
@@ -206,7 +387,9 @@ function buildStatsPanel() {
     `<b>Hold</b>: stay at the post; step out up to ${c.hold_leash} to fight enemies that come close. Timed holds then march.`,
     `If nothing moves and no damage is dealt for ${c.stall_seconds} s, every holding unit marches.`,
     `Battle ends when a side is wiped out; after ${(c.max_ticks * c.dt).toFixed(0)} s it is a draw.`,
-    `No randomness: the same two deployments always give the same battle. Every unit can strike as soon as an enemy is in range.`,
+    `Rivers and rocks block movement: units walk around them (over bridges) when the straight way is blocked. Projectiles fly over.`,
+    `Forest slows units (riders most), gives cover from projectiles and blunts pikemen and riders fighting from it.`,
+    `No randomness: the same deployments and map always give the same battle. Every unit can strike as soon as an enemy is in range.`,
   ].map((t) => `<li>${t}</li>`).join("");
   selectUnit(S.unit);
 }
@@ -248,20 +431,35 @@ function holdLabel(u) {
   return u.holdTime == null ? "hold (forever)" : `hold ${u.holdTime} s, then march`;
 }
 const setTool = segment("tool-seg", "tool", (v) => { S.tool = v; });
+$("sym-paint").onchange = (e) => { S.symPaint = e.target.checked; };
+$("load-map").onclick = () => { if (editable()) setTerrainRows(JSON.parse(S.session.map($("map-preset").value))); };
+$("clear-map").onclick = () => { if (editable()) { S.terrain.fill(0); terrainChanged(); } };
+$("mirror-map").onclick = () => {
+  if (!editable()) return;
+  const { width: W, height: H } = S.info;
+  for (let ix = 0; ix < W / 2; ix++) for (let iy = 0; iy < H; iy++) {
+    const [from, to] = S.side === 0 ? [ix, W - 1 - ix] : [W - 1 - ix, ix];
+    S.terrain[to * H + iy] = S.terrain[from * H + iy];
+  }
+  terrainChanged();
+};
 segment("speed-seg", "speed", (v) => { S.speed = +v; });
 
 $("brush").oninput = (e) => { S.brush = +e.target.value; };
 $("budget").oninput = (e) => { S.budget = Math.max(0, +e.target.value || 0); refreshPanel(); };
-$("load-preset").onclick = () => { if (editable()) { S.armies[S.side] = loadPreset($("preset").value, S.side); refreshPanel(); } };
+$("load-preset").onclick = () => {
+  if (editable()) { S.armies[S.side] = loadPreset($("preset").value, S.side).filter((u) => !blockedAt(u.x, u.y)); refreshPanel(); }
+};
 $("random-army").onclick = () => {
   if (!editable()) return;
   const seed = Math.floor(Math.random() * 1e9);
-  S.armies[S.side] = JSON.parse(S.session.random_army(S.budget || 60, S.side, seed)).map(fromPy);
+  S.armies[S.side] = JSON.parse(S.session.random_army(S.budget || 60, S.side, seed)).map(fromPy)
+    .filter((u) => !blockedAt(u.x, u.y));
   refreshPanel();
 };
 $("mirror").onclick = () => {
   if (!editable()) return;
-  S.armies[1 - S.side] = S.armies[S.side].map((u) => ({ ...u, x: S.info.width - u.x }));
+  S.armies[1 - S.side] = S.armies[S.side].map((u) => ({ ...u, x: S.info.width - u.x })).filter((u) => !blockedAt(u.x, u.y));
   refreshPanel();
 };
 $("clear").onclick = () => { if (editable()) { S.armies[S.side] = []; refreshPanel(); } };
@@ -277,6 +475,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "p") { S.tool = "place"; setTool("place"); }
   else if (e.key === "o") { S.tool = "order"; setTool("order"); }
   else if (e.key === "e") { S.tool = "erase"; setTool("erase"); }
+  else if (e.key === "t") { S.tool = "terrain"; setTool("terrain"); }
   else if (e.key === "Tab") { e.preventDefault(); S.side = 1 - S.side; setSide(S.side); }
   else if (e.key === " ") {
     e.preventDefault();
@@ -301,7 +500,7 @@ function refreshPanel() {
   $("start").disabled = !canFight;
   $("pause").disabled = S.phase !== "battle";
   $("reset").disabled = S.phase === "deploy" || S.phase === "loading";
-  for (const id of ["load-preset", "random-army", "mirror", "clear"]) $(id).disabled = !editable();
+  for (const id of ["load-preset", "random-army", "mirror", "clear", "load-map", "mirror-map", "clear-map"]) $(id).disabled = !editable();
 }
 
 // ----------------------------------------------------------------- phases
@@ -322,7 +521,7 @@ function startBattle() {
   const toPy = (army) => JSON.stringify(army.map((u) => ({
     type: u.type, x: u.x, y: u.y, order: u.order, hold_time: u.order === "hold" ? u.holdTime : null,
   })));
-  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]));
+  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]), JSON.stringify(terrainRows()));
   S.cur = S.prev = readF32(S.session.snapshot());
   S.proj = readF32(S.session.projectiles());
   S.status = JSON.parse(S.session.status());
@@ -374,6 +573,10 @@ function applyTool(p, erase) {
   const army = S.armies[S.side];
   const reach = Math.max(S.brush, 0.6);
   const near = (u) => Math.hypot(u.x - p.x, u.y - p.y) <= reach;
+  if (S.tool === "terrain") {
+    paintTerrain(p, erase ? PLAIN : S.paint);
+    return;
+  }
   if (erase || S.tool === "erase") {
     S.armies[S.side] = army.filter((u) => !near(u));
   } else if (S.tool === "order") {
@@ -401,7 +604,7 @@ function placeAround(p) {
     pts.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
   }
   for (const q of pts) {
-    if (!inZone(S.side, q.x, q.y, r)) continue;
+    if (!inZone(S.side, q.x, q.y, r) || blockedAt(q.x, q.y)) continue;
     if (S.budget > 0 && cost(S.side) + S.info.units[type].cost > S.budget) {
       setStatus(`Budget reached (${S.budget}). Erase units (right-drag) or raise the budget.`);
       break;
@@ -442,6 +645,7 @@ function layout() {
   if (!S.info) return;
   const scale = Math.min(canvas.width / S.info.width, canvas.height / S.info.height);
   S.view = { scale, dpr, ox: (canvas.width - S.info.width * scale) / 2, oy: (canvas.height - S.info.height * scale) / 2 };
+  S.terrainDirty = true;
 }
 new ResizeObserver(layout).observe(canvas);
 
@@ -522,6 +726,7 @@ function drawField() {
   for (let x = 5; x < W; x += 5) { ctx.moveTo(ox + x * s, oy); ctx.lineTo(ox + x * s, oy + H * s); }
   for (let y = 5; y < H; y += 5) { ctx.moveTo(ox, oy + y * s); ctx.lineTo(ox + W * s, oy + y * s); }
   ctx.stroke();
+  ctx.drawImage(renderTerrain(), 0, 0);
   if (S.phase === "deploy") {
     for (const t of [0, 1]) {
       const [x0, y0, x1, y1] = zone(t);
@@ -553,11 +758,13 @@ function draw() {
         const d = Math.hypot(u.x - S.mouse.x, u.y - S.mouse.y);
         if (d < units[u.type].radius + 0.2 && d < bestD) { best = u; bestD = d; }
       }
-      if (best) {
-        const text = `${units[best.type].name} · ${holdLabel(best)}`;
+      const inside = S.mouse.x >= 0 && S.mouse.y >= 0 && S.mouse.x < S.info.width && S.mouse.y < S.info.height;
+      const text = best ? `${units[best.type].name} · ${holdLabel(best)}`
+        : inside && !S.drag && terrainAt(S.mouse.x, S.mouse.y) !== PLAIN ? terrainHelp(terrainAt(S.mouse.x, S.mouse.y)) : null;
+      if (text) {
         ctx.font = `600 ${Math.round(12 * S.view.dpr)}px system-ui, sans-serif`;
         const w = ctx.measureText(text).width + 12 * S.view.dpr, h = 22 * S.view.dpr;
-        const tx = Math.min(ox + S.mouse.x * s + 14 * S.view.dpr, canvas.width - w - 4), ty = oy + S.mouse.y * s - h - 8 * S.view.dpr;
+        const tx = Math.max(4, Math.min(ox + S.mouse.x * s + 14 * S.view.dpr, canvas.width - w - 4)), ty = oy + S.mouse.y * s - h - 8 * S.view.dpr;
         ctx.fillStyle = "rgba(255,255,255,0.95)";
         ctx.fillRect(tx, ty, w, h);
         ctx.fillStyle = "#2b2a27";
@@ -566,8 +773,8 @@ function draw() {
       }
     }
     if (S.mouse) { // brush preview
-      ctx.strokeStyle = S.tool === "erase" ? "rgba(194,65,47,0.7)" : "rgba(40,40,40,0.5)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = S.tool === "erase" ? "rgba(194,65,47,0.7)" : S.tool === "terrain" ? TERRAIN_COLORS[S.paint] : "rgba(40,40,40,0.5)";
+      ctx.lineWidth = S.tool === "terrain" ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.arc(ox + S.mouse.x * s, oy + S.mouse.y * s, Math.max(S.brush, 0.6) * s, 0, Math.PI * 2);
       ctx.stroke();

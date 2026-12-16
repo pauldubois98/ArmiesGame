@@ -103,3 +103,16 @@ button.primary { background: var(--accent); color: white; border-color: var(--ac
 #bonus-table td.up { color: var(--accent); font-weight: 700; }
 #stats .note { font-size: 0.72rem; color: var(--muted); margin: 0.4rem 0 0; line-height: 1.35; }
 #rules { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; line-height: 1.45; }
+
+/* Map editor */
+.terrain-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.terrain-btn { display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.35rem; font-size: 0.78rem;
+  text-transform: capitalize; justify-content: flex-start; }
+.terrain-btn .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.25); flex: none; }
+.terrain-btn.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.row.check { justify-content: flex-start; }
+#terrain-table td.name { text-transform: capitalize; text-align: left; white-space: nowrap; }
+#terrain-table td.name .swatch { display: inline-block; vertical-align: -2px; margin-right: 0.3rem; }
+#terrain-table .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.25); }
+#terrain-table td.slow { color: var(--red); }
+#terrain-table td.fx { font-size: 0.72rem; color: var(--muted); text-align: left; }
