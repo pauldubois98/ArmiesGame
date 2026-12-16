@@ -62,15 +62,15 @@ async function boot() {
   layout();
   buildUnitList();
   buildStatsPanel();
-  for (const name of S.info.presets) $("preset").append(new Option(name, name));
-  for (const name of S.info.maps) $("map-preset").append(new Option(name, name));
+  buildPresetList();
+  S.mapRows = Object.fromEntries(S.info.maps.map((m) => [m, JSON.parse(S.session.map(m))]));
+  buildMapList();
   buildTerrainList();
   const savedMap = localStorage.getItem("armies.map");
   try { setTerrainRows(savedMap ? JSON.parse(savedMap) : JSON.parse(S.session.map("open field"))); }
   catch { setTerrainRows(JSON.parse(S.session.map("open field"))); }
   S.armies[0] = loadPreset("balanced", 0);
   S.armies[1] = loadPreset("shield wall", 1);
-  $("preset").value = "shield wall";
   for (const t of [0, 1]) S.armies[t] = S.armies[t].filter((u) => !blockedAt(u.x, u.y));
   enterDeploy();
   const ms = (i) => Math.round(t[i + 1] - t[i]);
@@ -101,11 +101,8 @@ function buildUnitList() {
     const ic = icon.getContext("2d");
     drawBody(ic, 26, 26, 20, i, 0, 0, 1, "march", false);
     const label = document.createElement("span");
-    label.innerHTML = `<span class="name">${u.name}</span><span class="meta">${u.ranged ? "ranged" : "melee"} · ${u.hp} hp</span>`;
-    const cost = document.createElement("span");
-    cost.className = "cost";
-    cost.textContent = u.cost;
-    b.append(icon, label, cost);
+    label.innerHTML = `<span class="name">${u.name}</span><span class="meta">${u.cost} pt${u.cost > 1 ? "s" : ""} · ${u.ranged ? "ranged" : "melee"}</span>`;
+    b.append(icon, label);
     b.onclick = () => selectUnit(i);
     list.append(b);
   });
@@ -420,19 +417,84 @@ function segment(id, attr, onPick) {
 
 const setSide = segment("side-seg", "side", (v) => { S.side = +v; });
 const setOrder = segment("order-seg", "order", (v) => { S.order = v; refreshHoldRow(); });
-$("hold-time").onchange = (e) => {
-  S.holdTime = e.target.value === "" ? null : +e.target.value;
+segment("hold-seg", "hold", (v) => {
+  S.holdTime = v === "" ? null : +v;
   if (S.order !== "hold") { S.order = "hold"; setOrder("hold"); refreshHoldRow(); }
-};
-function refreshHoldRow() { $("hold-row").classList.toggle("disabled", S.order !== "hold"); }
+});
+function refreshHoldRow() { $("hold-seg").classList.toggle("disabled", S.order !== "hold"); }
 refreshHoldRow();
+
+// Left panel tabs: "army" edits units, "map" paints terrain.
+const setModeTab = segment("mode-tabs", "mode", (v) => setMode(v));
+function setMode(mode) {
+  $("army-pane").hidden = mode !== "army";
+  $("map-pane").hidden = mode !== "map";
+  setModeTab(mode);
+  if (mode === "map" && S.tool !== "terrain") { S.tool = "terrain"; setTool("terrain"); }
+  if (mode === "army" && S.tool === "terrain") { S.tool = "place"; setTool("place"); }
+}
+
+function buildPresetList() {
+  const list = $("preset-list");
+  for (const name of S.info.presets) {
+    const b = document.createElement("button");
+    b.className = "preset-btn";
+    const army = loadPreset(name, 0);
+    const cv = document.createElement("canvas");
+    cv.width = 72; cv.height = 40;
+    const c = cv.getContext("2d");
+    c.fillStyle = "#e6e9d6"; c.fillRect(0, 0, 72, 40);
+    const k = 40 / S.info.height;
+    for (const u of army) { // the deployment zone turned sideways: depth across, height along
+      c.fillStyle = TEAM_COLORS[0];
+      c.beginPath(); c.arc(u.y * k * 1.8, (S.info.deploy_depth - u.x) * k * 2, 1.4, 0, Math.PI * 2); c.fill();
+    }
+    const cost = army.reduce((s, u) => s + S.info.units[u.type].cost, 0);
+    b.append(cv);
+    b.insertAdjacentHTML("beforeend", `<span class="name">${name}</span><span class="meta">${army.length} units · ${cost} pts</span>`);
+    b.title = `Load "${name}" on the side being edited`;
+    b.onclick = () => {
+      if (!editable()) return;
+      S.armies[S.side] = loadPreset(name, S.side).filter((u) => !blockedAt(u.x, u.y));
+      refreshPanel();
+    };
+    list.append(b);
+  }
+}
+
+function drawMapThumb(cv, rows) {
+  const c = cv.getContext("2d"), W = rows[0].length, H = rows.length;
+  const k = cv.width / W;
+  for (let iy = 0; iy < H; iy++) for (let ix = 0; ix < W; ix++) {
+    c.fillStyle = TERRAIN_COLORS[+rows[iy][ix]];
+    c.fillRect(ix * k, iy * k, Math.ceil(k), Math.ceil(k));
+  }
+  const d = S.info.deploy_depth * k;
+  c.fillStyle = "rgba(47,95,184,0.18)"; c.fillRect(0, 0, d, H * k);
+  c.fillStyle = "rgba(194,65,47,0.18)"; c.fillRect(W * k - d, 0, d, H * k);
+}
+
+function buildMapList() {
+  const list = $("map-list");
+  for (const name of S.info.maps) {
+    const b = document.createElement("button");
+    b.className = "map-btn";
+    b.dataset.map = name;
+    const cv = document.createElement("canvas");
+    cv.width = 120; cv.height = 80;
+    drawMapThumb(cv, S.mapRows[name]);
+    b.append(cv);
+    b.insertAdjacentHTML("beforeend", `<span>${name}</span>`);
+    b.onclick = () => { if (editable()) setTerrainRows(S.mapRows[name]); };
+    list.append(b);
+  }
+}
 function holdLabel(u) {
   if (u.order !== "hold") return "march";
   return u.holdTime == null ? "hold (forever)" : `hold ${u.holdTime} s, then march`;
 }
-const setTool = segment("tool-seg", "tool", (v) => { S.tool = v; });
+const setTool = segment("tool-seg", "tool", (v) => { S.tool = v; setMode(v === "terrain" ? "map" : "army"); });
 $("sym-paint").onchange = (e) => { S.symPaint = e.target.checked; };
-$("load-map").onclick = () => { if (editable()) setTerrainRows(JSON.parse(S.session.map($("map-preset").value))); };
 $("clear-map").onclick = () => { if (editable()) { S.terrain.fill(0); terrainChanged(); } };
 $("mirror-map").onclick = () => {
   if (!editable()) return;
@@ -447,9 +509,6 @@ segment("speed-seg", "speed", (v) => { S.speed = +v; });
 
 $("brush").oninput = (e) => { S.brush = +e.target.value; };
 $("budget").oninput = (e) => { S.budget = Math.max(0, +e.target.value || 0); refreshPanel(); };
-$("load-preset").onclick = () => {
-  if (editable()) { S.armies[S.side] = loadPreset($("preset").value, S.side).filter((u) => !blockedAt(u.x, u.y)); refreshPanel(); }
-};
 $("random-army").onclick = () => {
   if (!editable()) return;
   const seed = Math.floor(Math.random() * 1e9);
@@ -472,10 +531,10 @@ window.addEventListener("keydown", (e) => {
   if (e.key >= "1" && e.key <= String(S.info?.units.length ?? 0)) selectUnit(+e.key - 1);
   else if (e.key === "m") { S.order = "march"; setOrder("march"); refreshHoldRow(); }
   else if (e.key === "h") { S.order = "hold"; setOrder("hold"); refreshHoldRow(); }
-  else if (e.key === "p") { S.tool = "place"; setTool("place"); }
-  else if (e.key === "o") { S.tool = "order"; setTool("order"); }
-  else if (e.key === "e") { S.tool = "erase"; setTool("erase"); }
-  else if (e.key === "t") { S.tool = "terrain"; setTool("terrain"); }
+  else if (e.key === "p") { S.tool = "place"; setTool("place"); setMode("army"); }
+  else if (e.key === "o") { S.tool = "order"; setTool("order"); setMode("army"); }
+  else if (e.key === "e") { S.tool = "erase"; setTool("erase"); setMode("army"); }
+  else if (e.key === "t") { setMode("map"); }
   else if (e.key === "Tab") { e.preventDefault(); S.side = 1 - S.side; setSide(S.side); }
   else if (e.key === " ") {
     e.preventDefault();
@@ -492,15 +551,24 @@ function editable() { return S.phase === "deploy"; }
 function refreshPanel() {
   for (const t of [0, 1]) {
     const el = $("spent-" + t);
-    el.textContent = `${cost(t)}${S.budget ? " / " + S.budget : ""} · ${S.armies[t].length} units`;
+    el.textContent = `${cost(t)}${S.budget ? " / " + S.budget : ""} pts · ${S.armies[t].length}`;
+    el.parentElement.title = `${S.armies[t].length} units, ${cost(t)} points${S.budget ? ` of ${S.budget}` : ""}`;
     el.parentElement.classList.toggle("over", overBudget(t));
+    $("bar-" + t).style.width = S.budget ? `${Math.min(100, (100 * cost(t)) / S.budget)}%` : "0";
   }
+  const rows = S.terrain && S.info ? terrainRows().join("") : "";
+  document.querySelectorAll(".map-btn").forEach((b) => b.classList.toggle("on", S.mapRows?.[b.dataset.map]?.join("") === rows));
+  const battle = S.phase === "battle" || S.phase === "done";
+  $("strength").hidden = !battle;
+  document.querySelector("#toolbar .brush").hidden = battle;
+  $("tool-seg").hidden = battle;
   const canFight = S.phase === "deploy" && !overBudget(0) && !overBudget(1)
     && S.armies[0].length > 0 && S.armies[1].length > 0;
   $("start").disabled = !canFight;
   $("pause").disabled = S.phase !== "battle";
   $("reset").disabled = S.phase === "deploy" || S.phase === "loading";
-  for (const id of ["load-preset", "random-army", "mirror", "clear", "load-map", "mirror-map", "clear-map"]) $(id).disabled = !editable();
+  for (const id of ["random-army", "mirror", "clear", "mirror-map", "clear-map"]) $(id).disabled = !editable();
+  document.querySelectorAll(".preset-btn, .map-btn").forEach((b) => { b.disabled = !editable(); });
 }
 
 // ----------------------------------------------------------------- phases
@@ -831,6 +899,9 @@ function frame(t) {
       S.status = JSON.parse(S.session.status());
       const st = S.status;
       $("clock").textContent = `${st.seconds.toFixed(1)} s · blue ${st.survivors[0]} · red ${st.survivors[1]}`;
+      const [v0, v1] = st.remaining_value, tot = Math.max(v0 + v1, 1);
+      $("str-0").style.width = `${(100 * v0) / tot}%`;
+      $("str-1").style.width = `${(100 * v1) / tot}%`;
       if (st.stall_broken && !S.stallShown) {
         S.stallShown = true;
         setStatus(`Battle · stalemate: every unit on HOLD now marches`);

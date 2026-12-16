@@ -74,24 +74,27 @@ them and startup takes ~1.5 s, almost all of it Python booting in WebAssembly.
 The console logs a breakdown (`[armies] ready …`). If you bump the Pyodide
 version, update the preload links in `web/index.html` too.
 
-- Pick a side (Tab), a unit (1–4), an order (M/H), then click or drag in the
-  shaded zone. The brush slider paints blocks; right-drag erases.
-- **Hold for** sets how long new HOLD orders last (forever, or 2–60 s then
-  march). **Set order** paints the current order and hold time onto existing
-  units. Hover a unit to see its order.
+- The two side cards at the top pick the side you edit (Tab) and show each
+  side's budget as a bar. The left panel has two tabs: **Army** and **Map**.
+- **Army**: pick a unit (1–4) and an order (M/H), then click or drag in the
+  shaded zone; the brush slider above the field paints blocks, right-drag
+  erases. **Hold for** chips set how long new HOLD orders last (∞, or 5–60 s
+  then march). **Set order** paints the current order onto existing units.
+  Hover a unit to see its order. Preset armies load with one click on the side
+  being edited; Random and "Copy to other side" fill a side quickly.
 - Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
-  that runs down like a clock during the battle.
-- Presets, Random and "Copy to other side" fill a side quickly.
-- **Map**: pick a terrain (or press `t` for the Terrain tool) and paint with
-  the brush; right-drag paints plain. *Symmetric painting* (on by default)
-  mirrors each stroke so neither side gets better ground. Five preset maps,
+  that runs down like a clock during the battle. MARCH units have a small arrow.
+- **Map** (`t`): pick a terrain and paint with the brush; right-drag paints
+  plain. *Symmetric painting* (on by default) mirrors each stroke so neither
+  side gets better ground. Preset maps load with one click on their thumbnail;
   *Mirror map* and *Clear map*. The map is saved in the browser. Hover a
-  terrain cell to see its effects; the stats panel has a terrain table.
+  terrain cell to see its effects.
 - **Unit stats** (header button) opens a side panel: every stat per unit,
-  DPS and value per cost point (best in bold), the counter table, and the
-  rules. Click a column to select that unit.
-- Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated seconds per real second).
-- MARCH units have a small arrow in front.
+  DPS and value per cost point (best in bold), the counter and terrain
+  tables, and the rules. Click a column to select that unit.
+- Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated
+  seconds per real second). A bar above the field shows each side's remaining
+  army value during the battle. 4× holds full speed on every preset map.
 
 ## Commands
 

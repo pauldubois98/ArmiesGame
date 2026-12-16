@@ -23,93 +23,107 @@
 
   <main>
     <aside id="panel">
-      <section>
-        <h2>Editing</h2>
-        <div class="seg" id="side-seg">
-          <button data-side="0" class="on blue">Blue (you)</button>
-          <button data-side="1" class="red">Red (enemy)</button>
-        </div>
-      </section>
+      <div class="side-switch" id="side-seg" role="tablist" aria-label="Side being edited">
+        <button data-side="0" class="side blue on">
+          <span class="side-name">Blue <small>you</small></span>
+          <span class="bar"><span id="bar-0"></span></span>
+          <span class="spent" id="spent-0">0</span>
+        </button>
+        <button data-side="1" class="side red">
+          <span class="side-name">Red <small>enemy</small></span>
+          <span class="bar"><span id="bar-1"></span></span>
+          <span class="spent" id="spent-1">0</span>
+        </button>
+      </div>
 
-      <section>
-        <h2>Unit</h2>
-        <div id="unit-list"></div>
-      </section>
+      <div class="tabs" id="mode-tabs" role="tablist">
+        <button data-mode="army" class="on" role="tab">Army</button>
+        <button data-mode="map" role="tab">Map</button>
+      </div>
 
-      <section>
-        <h2>Order</h2>
-        <div class="seg" id="order-seg">
-          <button data-order="march" class="on">March</button>
-          <button data-order="hold">Hold</button>
-        </div>
-        <label class="row" id="hold-row" title="How long HOLD units hold before they start to march">Hold for
-          <select id="hold-time">
-            <option value="">forever</option>
-            <option value="2">2 s</option>
-            <option value="5">5 s</option>
-            <option value="10">10 s</option>
-            <option value="15">15 s</option>
-            <option value="20">20 s</option>
-            <option value="30">30 s</option>
-            <option value="45">45 s</option>
-            <option value="60">60 s</option>
-          </select>
-        </label>
-      </section>
+      <div id="army-pane" class="pane">
+        <section>
+          <h2>Unit</h2>
+          <div id="unit-list"></div>
+        </section>
 
-      <section>
-        <h2>Tool</h2>
-        <div class="seg" id="tool-seg">
-          <button data-tool="place" class="on" title="Click or drag to place units">Place</button>
-          <button data-tool="order" title="Drag over units to give them the current order">Set order</button>
-          <button data-tool="erase" title="Drag over units to remove them (right-drag also erases)">Erase</button>
-          <button data-tool="terrain" title="Paint the selected terrain on the map (right-drag paints plain)">Terrain</button>
-        </div>
-        <label class="row">Brush
-          <input type="range" id="brush" min="0.5" max="5" step="0.5" value="1.5">
-        </label>
-      </section>
+        <section>
+          <h2>Order for new units</h2>
+          <div class="seg wide" id="order-seg">
+            <button data-order="march" class="on">➜ March</button>
+            <button data-order="hold">■ Hold</button>
+          </div>
+          <div class="chips" id="hold-seg" title="How long HOLD units hold before they start to march">
+            <span class="chips-label">Hold for</span>
+            <button data-hold="" class="on">∞</button>
+            <button data-hold="5">5 s</button>
+            <button data-hold="10">10 s</button>
+            <button data-hold="20">20 s</button>
+            <button data-hold="30">30 s</button>
+            <button data-hold="60">60 s</button>
+          </div>
+        </section>
 
-      <section>
-        <h2>Budget</h2>
-        <label class="row">Per side <input type="number" id="budget" min="0" step="5" value="60"></label>
-        <div class="budget"><span class="dot blue"></span> <span id="spent-0">0</span></div>
-        <div class="budget"><span class="dot red"></span> <span id="spent-1">0</span></div>
-      </section>
+        <section>
+          <h2>Presets <small>click to load on this side</small></h2>
+          <div class="preset-grid" id="preset-list"></div>
+          <div class="buttons">
+            <button id="random-army" title="A random army within the budget">🎲 Random</button>
+            <button id="mirror" title="Copy this side's army, mirrored, onto the other side">⇄ Copy to other side</button>
+            <button id="clear" title="Remove every unit on this side">✕ Clear</button>
+          </div>
+        </section>
 
-      <section>
-        <h2>Armies</h2>
-        <label class="row">Preset <select id="preset"></select></label>
-        <div class="buttons">
-          <button id="load-preset">Load on side</button>
-          <button id="random-army">Random</button>
-          <button id="mirror">Copy to other side</button>
-          <button id="clear">Clear side</button>
-        </div>
-      </section>
+        <section>
+          <h2>Budget</h2>
+          <label class="row">Points per side <input type="number" id="budget" min="0" step="5" value="60"></label>
+        </section>
+      </div>
 
-      <section>
-        <h2>Map</h2>
-        <div id="terrain-list" class="terrain-list"></div>
-        <label class="row check" title="Paint the mirror image too, so neither side gets better ground">
-          <input type="checkbox" id="sym-paint" checked> Symmetric painting</label>
-        <label class="row">Map <select id="map-preset"></select></label>
-        <div class="buttons">
-          <button id="load-map">Load map</button>
-          <button id="mirror-map" title="Copy the half on the editing side onto the other half">Mirror map</button>
-          <button id="clear-map">Clear map</button>
-        </div>
-      </section>
+      <div id="map-pane" class="pane" hidden>
+        <section>
+          <h2>Paint terrain</h2>
+          <div id="terrain-list" class="terrain-list"></div>
+          <label class="row check" title="Paint the mirror image too, so neither side gets better ground">
+            <input type="checkbox" id="sym-paint" checked> Symmetric painting</label>
+          <p class="hint">Drag on the field to paint; right-drag paints plain.</p>
+        </section>
+        <section>
+          <h2>Maps <small>click to load</small></h2>
+          <div class="map-grid" id="map-list"></div>
+          <div class="buttons">
+            <button id="mirror-map" title="Copy the half on the editing side onto the other half">⇄ Mirror map</button>
+            <button id="clear-map">✕ Clear map</button>
+          </div>
+        </section>
+      </div>
+
+      <p class="keys">
+        <kbd>1</kbd>–<kbd>4</kbd> unit · <kbd>M</kbd>/<kbd>H</kbd> order · <kbd>P</kbd>/<kbd>O</kbd>/<kbd>E</kbd> tool ·
+        <kbd>T</kbd> map · <kbd>Tab</kbd> side · <kbd>Space</kbd> fight
+      </p>
     </aside>
 
     <div id="stage">
+      <div id="toolbar">
+        <span class="seg" id="tool-seg">
+          <button data-tool="place" class="on" title="Click or drag to place units (P)">✚ Place</button>
+          <button data-tool="order" title="Drag over units to give them the current order (O)">➜ Set order</button>
+          <button data-tool="erase" title="Drag over units to remove them; right-drag also erases (E)">✕ Erase</button>
+          <button data-tool="terrain" title="Paint terrain (T)">▦ Terrain</button>
+        </span>
+        <label class="brush">Brush <input type="range" id="brush" min="0.5" max="5" step="0.5" value="1.5"></label>
+        <div id="strength" hidden title="Remaining army value">
+          <span class="dot blue"></span><span class="bar duel"><span id="str-0"></span><span id="str-1"></span></span><span class="dot red"></span>
+        </div>
+      </div>
       <canvas id="field"></canvas>
       <div id="banner" hidden></div>
       <div id="controls">
-        <button id="start" class="primary" disabled>Fight!</button>
+        <button id="start" class="primary" disabled>⚔ Fight!</button>
         <button id="pause" disabled>Pause</button>
-        <button id="reset" disabled>Back to deployment</button>
-        <span class="seg" id="speed-seg">
+        <button id="reset" disabled>↺ Back to deployment</button>
+        <span class="seg" id="speed-seg" title="Playback speed">
           <button data-speed="0.5">½×</button>
           <button data-speed="1" class="on">1×</button>
           <button data-speed="2">2×</button>
