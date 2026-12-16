@@ -21,7 +21,7 @@ import numpy as np
 
 from .config import BLUE, HOLD, MARCH, RED, BattleConfig
 from .deployment import Deployment
-from .terrain import DEALT_MULT, RANGED_TAKEN_MULT, SPEED_MULT, Terrain
+from .terrain import DEALT_MULT, IMPASSABLE, RANGED_TAKEN_MULT, SPEED_MULT, Terrain
 from .units import BONUS, COST, DAMAGE, HP, INTERVAL, MASS, PROJ_SPEED, RADIUS, RANGE, RANGED, SPEED
 
 GRID = 1024  # starting x is snapped to multiples of 1/GRID
@@ -47,6 +47,7 @@ class BattleResult:
 
 class Battle:
     FLOW_EVERY = 20  # ticks between flow-field updates (1 s)
+    SIGHT_EVERY = 5  # ticks between "is the straight way blocked?" checks (0.25 s)
 
     def __init__(self, blue: Deployment, red: Deployment, config: BattleConfig | None = None,
                  terrain: Terrain | None = None):
@@ -57,7 +58,8 @@ class Battle:
         if terrain.grid.shape != (int(c.width), int(c.height)):
             raise ValueError(f"terrain is {terrain.grid.shape}, arena is {(c.width, c.height)}")
         self.terrain = terrain
-        self._flow: dict[int, tuple[int, np.ndarray]] = {}  # team -> (tick computed, distance field)
+        self._flow: dict[int, tuple[int, np.ndarray]] = {}  # team -> (tick computed, flow directions per cell)
+        self.detour = np.zeros(len(blue) + len(red), dtype=bool)  # straight way to the target is blocked
         self.deadlock = False  # nothing can move or fight any more
         dep = blue + red
         n = len(dep)
@@ -203,7 +205,8 @@ class Battle:
 
         rng_ = self.range[idx]
         ut = self.utype[idx]
-        ground = self.terrain.at(P)
+        cix, ciy = self.terrain.cells(P)
+        ground = self.terrain.grid[cix, ciy]
         spd = self.speed[idx] * SPEED_MULT[ground, ut] * dt
         in_range = tdist <= rng_
 
@@ -223,11 +226,13 @@ class Battle:
             walking = engage & ~in_range
             if walking.any():
                 wi = np.flatnonzero(walking)
-                detour = wi[self.terrain.line_blocked(P[wi], self.cpos[tg[wi]])]
+                if self.tick % self.SIGHT_EVERY == 0:
+                    self.detour[idx[wi]] = self.terrain.line_blocked(P[wi], self.cpos[tg[wi]])
+                detour = wi[self.detour[idx[wi]]]
                 for team in (BLUE, RED):
                     k = detour[T[detour] == team]
                     if len(k):
-                        flow = self.terrain.descent(self._flow_field(team), P[k])
+                        flow = self._flow_field(team)[cix[k], ciy[k]]
                         # No way round (e.g. no bridge): keep walking straight up
                         # to the obstacle; ranged units may then be in range.
                         way = (flow != 0).any(axis=1)
@@ -275,7 +280,7 @@ class Battle:
                 newP[hp_idx] = anchor[hold][too_far] + off[too_far] / lo[too_far, None] * c.hold_leash
         if self.terrain.has_obstacles:
             # Don't walk into rivers or rocks: slide along them if possible.
-            bad = self.terrain.blocked(newP) & ~self.terrain.blocked(P)
+            bad = self.terrain.blocked(newP) & ~IMPASSABLE[ground]
             if bad.any():
                 b = np.flatnonzero(bad)
                 for keep_x, keep_y in ((False, True), (True, False), (True, True)):
@@ -342,14 +347,14 @@ class Battle:
             self.stall_ticks = 0
 
     def _flow_field(self, team: int) -> np.ndarray:
-        """Walking cost to the nearest enemy of `team`, refreshed every FLOW_EVERY ticks."""
+        """Per cell, the way towards the nearest enemy of `team`; refreshed every FLOW_EVERY ticks."""
         cached = self._flow.get(team)
         if cached is None or self.tick - cached[0] >= self.FLOW_EVERY:
             enemies = self.alive & (self.team != team)
             ix, iy = self.terrain.cells(self.cpos[enemies])
             sources = np.zeros(self.terrain.grid.shape, dtype=bool)
             sources[ix, iy] = True
-            cached = (self.tick, self.terrain.distance_field(sources))
+            cached = (self.tick, self.terrain.flow_directions(self.terrain.distance_field(sources)))
             self._flow[team] = cached
         return cached[1]
 

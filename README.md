@@ -56,7 +56,7 @@ or rocks, they follow a distance map (flow field, updated every second) to
 the nearest reachable enemy, e.g. over a bridge. With no way across, they walk
 up to the obstacle (slingers can then shoot over it), and if nothing can
 happen any more the battle ends as a draw. Units can't be placed on rivers or
-rocks. Obstacles make a step about 2.5× slower.
+rocks. Obstacles make a step about 1.5× slower.
 
 ## Play in the browser
 

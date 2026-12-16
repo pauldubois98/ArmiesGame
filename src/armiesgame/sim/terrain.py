@@ -49,6 +49,7 @@ RANGED_TAKEN_MULT[FOREST] = 0.5  # cover
 # Flow-field step costs. Halves keep every distance an exact binary fraction.
 _PATH_COST = np.array([2.0, 3.0, np.inf, 2.0, np.inf])  # per orthogonal step into the cell
 _DIAG = 1.5  # a diagonal step costs 1.5× an orthogonal one
+_BIG = float(2**20)  # stands in for an impassable cell inside the sweeps
 _NEIGHBOURS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
 
 
@@ -136,46 +137,82 @@ class Terrain:
 
     # ------------------------------------------------------------- flow field
 
-    def distance_field(self, sources: np.ndarray) -> np.ndarray:
-        """Walking cost from every cell to the nearest source cell (bool grid)."""
-        w, h = self.grid.shape
-        cost = np.full((w + 2, h + 2), np.inf)
-        cost[1:-1, 1:-1] = _PATH_COST[self.grid]
-        D = np.full((w + 2, h + 2), np.inf)
-        inner = D[1:-1, 1:-1]
-        inner[sources & np.isfinite(cost[1:-1, 1:-1])] = 0.0
-        step = [(dx, dy, cost[1:-1, 1:-1] * (_DIAG if dx and dy else 1.0)) for dx, dy in _NEIGHBOURS]
-        nbs = [(D[1 + dx:w + 1 + dx, 1 + dy:h + 1 + dy], c) for dx, dy, c in step]
-        tmp = np.empty_like(inner)
-        while True:
-            before = inner.copy()
-            for _ in range(4):  # check for convergence every few sweeps
-                for nb, c in nbs:
-                    # moving from this cell to that neighbour and on to a source
-                    np.add(nb, c, out=tmp)
-                    np.minimum(inner, tmp, out=inner)
-            if np.array_equal(before, inner):
-                return inner
+    def _lines(self):
+        """Every row, column and diagonal of the grid as padded rows of flat cell indices.
 
-    def descent(self, D: np.ndarray, cpos: np.ndarray) -> np.ndarray:
-        """Unit direction downhill on distance field D from each position (zero if stuck).
+        Rebuilt only when the grid changes. Padding points at a sentinel cell
+        (index W*H) that is never reachable.
+        """
+        key = self.grid.tobytes()
+        if getattr(self, "_lines_key", None) == key:
+            return self._lines_cache
+        w, h = self.grid.shape
+        sentinel = w * h
+        families = []
+        for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+            starts = [(ix, iy) for ix in range(w) for iy in range(h)
+                      if not (0 <= ix - dx < w and 0 <= iy - dy < h)]
+            lines = []
+            for ix, iy in starts:
+                line = []
+                while 0 <= ix < w and 0 <= iy < h:
+                    line.append(ix * h + iy)
+                    ix += dx
+                    iy += dy
+                lines.append(line)
+            n = max(len(line) for line in lines)
+            L = np.full((len(lines), n), sentinel, dtype=np.int64)
+            for k, line in enumerate(lines):
+                L[k, :len(line)] = line
+            cost = np.append(np.where(IMPASSABLE[self.grid], _BIG, _PATH_COST[self.grid]).ravel(), _BIG)
+            C = cost[L] * (_DIAG if dx and dy else 1.0)
+            families.append((L, np.cumsum(C, axis=1), np.cumsum(C[:, ::-1], axis=1)))
+        self._lines_key, self._lines_cache = key, families
+        return families
+
+    def distance_field(self, sources: np.ndarray) -> np.ndarray:
+        """Walking cost from every cell to the nearest source cell (bool grid).
+
+        Each pass sweeps every row, column and diagonal in both directions:
+        along a line, D[i] = min_j<=i (D[j] + cost of the cells after j up to i),
+        which a prefix sum and a running minimum give in one go. Passes repeat
+        until nothing changes, which takes a handful because a path only needs
+        one pass per change of direction. All costs are exact binary
+        fractions, so the result is exact (and mirror-symmetric).
+        """
+        w, h = self.grid.shape
+        D = np.full(w * h + 1, np.inf)
+        D[:-1][(sources & ~IMPASSABLE[self.grid]).ravel()] = 0.0
+        families = self._lines()
+        while True:
+            before = D.copy()
+            for L, P, Pr in families:
+                V = D[L]
+                V = np.minimum(V, np.minimum.accumulate(V - P, axis=1) + P)
+                Vr = V[:, ::-1]
+                V = np.minimum(Vr, np.minimum.accumulate(Vr - Pr, axis=1) + Pr)[:, ::-1]
+                V[V >= _BIG] = np.inf  # paths through rivers or rocks don't count
+                D[L] = V
+                D[-1] = np.inf
+            if np.array_equal(before, D):
+                return D[:-1].reshape(w, h)
+
+    def flow_directions(self, D: np.ndarray) -> np.ndarray:
+        """Unit direction downhill on distance field D for every cell, (W, H, 2); zero if stuck.
 
         Each neighbour pulls in proportion to how much closer it is. Left and
         right pulls are summed separately and in the same order so the result
         is exactly mirror-symmetric.
         """
         w, h = D.shape
-        ix, iy = self.cells(cpos)
         Dp = np.full((w + 2, h + 2), np.inf)
         Dp[1:-1, 1:-1] = D
-        here = D[ix, iy]
-        ok = np.isfinite(here)
+        ok = np.isfinite(D)
 
         def gain(dx, dy):
-            nb = Dp[ix + 1 + dx, iy + 1 + dy]
+            nb = Dp[1 + dx:w + 1 + dx, 1 + dy:h + 1 + dy]
             fine = ok & np.isfinite(nb)
-            g = np.where(fine, here - np.where(fine, nb, 0.0), 0.0)
-            g = np.maximum(g, 0.0)
+            g = np.maximum(np.where(fine, D - np.where(fine, nb, 0.0), 0.0), 0.0)
             return g * (np.sqrt(0.5) if dx and dy else 1.0)
 
         g = {(dx, dy): gain(dx, dy) for dx, dy in _NEIGHBOURS}
@@ -184,8 +221,8 @@ class Terrain:
         down = (g[-1, 1] + g[1, 1]) + g[0, 1]
         up = (g[-1, -1] + g[1, -1]) + g[0, -1]
         v = np.stack([right - left, down - up], axis=-1)
-        n = np.sqrt((v**2).sum(-1))
-        return np.where(n[:, None] > 0, v / np.maximum(n, 1e-12)[:, None], 0.0)
+        n = np.sqrt((v**2).sum(-1))[..., None]
+        return np.where(n > 0, v / np.maximum(n, 1e-12), 0.0)
 
 
 # ---------------------------------------------------------------- presets
