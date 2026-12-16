@@ -35,6 +35,8 @@ reach), every HOLD unit switches to MARCH so the battle can't stall.
 
 Battles have no randomness: the same two deployments always play out the
 same way, so a battle is replayed from its two deployments alone.
+An army facing its own mirror image always draws: the simulation is exactly
+symmetric left/right, down to the last bit.
 
 ## Play in the browser
 

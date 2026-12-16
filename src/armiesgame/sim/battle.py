@@ -3,6 +3,13 @@
 All units are updated together each tick (structure-of-arrays). Damage
 from one tick is summed and applied at the end of the tick, so the
 order units are stored in never decides who strikes first.
+
+Mirror symmetry is exact: an army against its own left/right mirror image
+always ends in a draw. Positions are kept relative to the arena centre
+(`cpos`), so mirroring is a sign flip on x, which floating point does
+exactly; starting x is snapped to a 1/1024 grid so `width - x` deployments
+mirror exactly too; and every sum over units adds own-team terms first,
+then enemy terms, so both sides add the same numbers in the same order.
 """
 
 from __future__ import annotations
@@ -15,6 +22,8 @@ import numpy as np
 from .config import BLUE, HOLD, MARCH, RED, BattleConfig
 from .deployment import Deployment
 from .units import BONUS, COST, DAMAGE, HP, INTERVAL, MASS, PROJ_SPEED, RADIUS, RANGE, RANGED, SPEED
+
+GRID = 1024  # starting x is snapped to multiples of 1/GRID
 
 
 @dataclass(frozen=True)
@@ -47,10 +56,13 @@ class Battle:
         self.order = dep.orders.copy()
         self.hold_until = dep.hold_times.copy()  # battle time (s) when a HOLD unit starts to MARCH
 
-        self.pos = dep.xy.astype(float).copy()
+        self.half_w = c.width / 2
+        cpos = dep.xy.astype(float).copy()
+        cpos[:, 0] = np.round((cpos[:, 0] - self.half_w) * GRID) / GRID
+        self.cpos = cpos  # positions relative to the arena centre (x only)
         self.radius = RADIUS[self.utype]
         self._clamp_to_arena()
-        self.anchor = self.pos.copy()
+        self.anchor = self.cpos.copy()
 
         self.max_hp = HP[self.utype]
         self.hp = self.max_hp.copy()
@@ -77,6 +89,11 @@ class Battle:
         self.damage_dealt = np.zeros(2)
 
     # ------------------------------------------------------------------ state
+
+    @property
+    def pos(self) -> np.ndarray:
+        """Unit positions in arena coordinates (a copy)."""
+        return self.cpos + np.array([self.half_w, 0.0])
 
     def alive_count(self, team: int) -> int:
         return int((self.alive & (self.team == team)).sum())
@@ -115,7 +132,7 @@ class Battle:
 
     def state_hash(self) -> str:
         h = hashlib.sha256()
-        for a in (self.pos, self.hp, self.alive, self.cooldown, self.p_pos):
+        for a in (self.cpos, self.hp, self.alive, self.cooldown, self.p_pos):
             h.update(np.ascontiguousarray(a).tobytes())
         return h.hexdigest()
 
@@ -130,7 +147,7 @@ class Battle:
 
     def projectile_snapshot(self) -> np.ndarray:
         """float32 rows: x, y, team."""
-        return np.column_stack([self.p_pos, self.p_team]).astype(np.float32).reshape(-1, 3)
+        return np.column_stack([self.p_pos + np.array([self.half_w, 0.0]), self.p_team]).astype(np.float32).reshape(-1, 3)
 
     # ------------------------------------------------------------------- loop
 
@@ -152,7 +169,7 @@ class Battle:
 
         idx = np.flatnonzero(self.alive)
         m = len(idx)
-        P = self.pos[idx]
+        P = self.cpos[idx]
         T = self.team[idx]
         R = self.radius[idx]
         ar = np.arange(m)
@@ -179,7 +196,7 @@ class Battle:
         # --- movement
         hold = self.order[idx] == HOLD
         anchor = self.anchor[idx]
-        to_t_from_anchor = self.pos[tg] - anchor
+        to_t_from_anchor = self.cpos[tg] - anchor
         anchor_edge = np.sqrt((to_t_from_anchor**2).sum(1)) - R - self.radius[tg]
         engage = ~hold | (anchor_edge <= rng_ + c.hold_leash)
 
@@ -196,17 +213,27 @@ class Battle:
         # --- separation: overlapping bodies push apart, heavier ones push harder
         overlap = np.maximum(-edge, 0.0)
         overlap[ar, ar] = 0.0
-        M = self.mass[idx]
-        share = M[None, :] / (M[:, None] + M[None, :])
-        # Units on exactly the same spot have no direction to separate along:
-        # push them apart vertically, the lower index downwards (antisymmetric,
-        # and unchanged by mirroring the arena left/right).
-        u = d / safe[:, :, None]
-        same = (dist < 1e-9) & (overlap > 0)
-        if same.any():
-            u[same] = 0.0
-            u[..., 1] = np.where(same, np.sign(ar[None, :] - ar[:, None]), u[..., 1])
-        push = -np.einsum("ij,ijk->ik", overlap * share, u) * c.separation
+        # Visit each unit's neighbours own team first, then enemies, so both
+        # teams add their pushes in the same order (exact mirror symmetry).
+        nb = int((T == BLUE).sum())
+        cols = np.where((T == BLUE)[:, None], ar[None, :], (ar[None, :] + nb) % max(m, 1))
+        pi, pk = np.nonzero(overlap[ar[:, None], cols])
+        push = np.zeros((m, 2))
+        if len(pi):
+            pj = cols[pi, pk]
+            M = self.mass[idx]
+            w = overlap[pi, pj] * M[pj] / (M[pi] + M[pj])
+            u = d[pi, pj] / safe[pi, pj][:, None]
+            # Units on exactly the same spot have no direction to separate along.
+            # Teammates split vertically (lower index downwards); enemies each
+            # step back towards their own side. Both rules survive mirroring.
+            same = dist[pi, pj] < 1e-9
+            if same.any():
+                enemy = T[pi] != T[pj]
+                u[same] = 0.0
+                u[same & enemy, 0] = np.where(T[pi] == BLUE, 1.0, -1.0)[same & enemy]
+                u[same & ~enemy, 1] = np.sign(pj - pi)[same & ~enemy]
+            np.add.at(push, pi, -w[:, None] * u * c.separation)
 
         newP = P + move + push
         if hold.any():
@@ -216,9 +243,9 @@ class Battle:
             if too_far.any():
                 hp_idx = np.flatnonzero(hold)[too_far]
                 newP[hp_idx] = anchor[hold][too_far] + off[too_far] / lo[too_far, None] * c.hold_leash
-        self.pos[idx] = newP
+        self.cpos[idx] = newP
         self._clamp_to_arena()
-        moved = float(np.abs(self.pos[idx] - P).max()) if m else 0.0
+        moved = float(np.abs(self.cpos[idx] - P).max()) if m else 0.0
 
         # --- attacks
         cd = self.cooldown[idx] - dt
@@ -241,7 +268,7 @@ class Battle:
 
         # --- projectiles (fly towards the target's current position)
         if len(self.p_target):
-            vec = self.pos[self.p_target] - self.p_pos
+            vec = self.cpos[self.p_target] - self.p_pos
             pd = np.sqrt((vec**2).sum(1))
             stride = self.p_speed * dt
             live = self.alive[self.p_target]
@@ -273,6 +300,6 @@ class Battle:
     def _clamp_to_arena(self) -> None:
         c = self.config
         r = self.radius[:, None]
-        lo = r
-        hi = np.array([c.width, c.height])[None, :] - r
-        np.clip(self.pos, lo, hi, out=self.pos)
+        lo = np.array([-self.half_w, 0.0])[None, :] + r
+        hi = np.array([self.half_w, c.height])[None, :] - r
+        np.clip(self.cpos, lo, hi, out=self.cpos)

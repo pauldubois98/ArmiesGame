@@ -25,16 +25,23 @@ def test_battle_is_deterministic():
     assert a.run() == b.run()
 
 
-def test_mirror_match_stays_symmetric():
-    """No hidden randomness or index bias: an army against its own mirror image stays a mirror image."""
+def test_mirror_match_stays_exactly_symmetric():
+    """An army against its own mirror image stays a mirror image, bit for bit."""
     blue = preset("balanced")
     b = Battle(blue, blue.mirrored(C.width))
     n = len(blue)
-    for _ in range(400):
+    while not b.done:
         b.step()
-        assert np.allclose(b.pos[:n, 0], C.width - b.pos[n:, 0]) and np.allclose(b.pos[:n, 1], b.pos[n:, 1])
-        assert np.array_equal(b.alive[:n], b.alive[n:]) and np.allclose(b.hp[:n], b.hp[n:])
-    assert b.run().winner is None
+        assert np.array_equal(b.cpos[:n, 0], -b.cpos[n:, 0]) and np.array_equal(b.cpos[:n, 1], b.cpos[n:, 1])
+        assert np.array_equal(b.alive[:n], b.alive[n:]) and np.array_equal(b.hp[:n], b.hp[n:])
+    assert b.winner is None
+
+
+def test_random_mirror_matches_always_draw():
+    rng = np.random.default_rng(123)
+    for _ in range(40):
+        d = random_deployment(rng, 60, BLUE)
+        assert Battle(d, d.mirrored(C.width)).run().winner is None
 
 
 def test_units_on_the_same_spot_separate():
