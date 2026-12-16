@@ -10,7 +10,7 @@ const PY_FILES = [
 const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
-const SNAP_COLS = 8; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold)
+const SNAP_COLS = 9; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold), hold seconds left (-1 = none/forever)
 const BASE_SPEED = 4;  // simulated seconds per real second at "1×"
 
 const $ = (id) => document.getElementById(id);
@@ -19,8 +19,8 @@ const ctx = canvas.getContext("2d");
 
 const S = {
   py: null, session: null, info: null,
-  armies: [[], []],             // per team: {type, x, y, order: "march"|"hold"}
-  side: 0, unit: 0, order: "march", tool: "place", brush: 1.5, budget: 60,
+  armies: [[], []],             // per team: {type, x, y, order: "march"|"hold", holdTime: seconds | null (forever)}
+  side: 0, unit: 0, order: "march", holdTime: null, tool: "place", brush: 1.5, budget: 60,
   phase: "loading",             // loading | deploy | battle | done
   paused: false, speed: 1, acc: 0, last: 0,
   prev: null, cur: null, proj: null, status: null, seed: 0,
@@ -63,7 +63,7 @@ function loadPreset(name, team) {
 }
 
 function fromPy(u) {
-  return { type: S.info.units.findIndex((t) => t.name === u.type), x: u.x, y: u.y, order: u.order };
+  return { type: S.info.units.findIndex((t) => t.name === u.type), x: u.x, y: u.y, order: u.order, holdTime: u.hold_time ?? null };
 }
 
 // ------------------------------------------------------------------ panel
@@ -106,7 +106,17 @@ function segment(id, attr, onPick) {
 }
 
 const setSide = segment("side-seg", "side", (v) => { S.side = +v; });
-const setOrder = segment("order-seg", "order", (v) => { S.order = v; });
+const setOrder = segment("order-seg", "order", (v) => { S.order = v; refreshHoldRow(); });
+$("hold-time").onchange = (e) => {
+  S.holdTime = e.target.value === "" ? null : +e.target.value;
+  if (S.order !== "hold") { S.order = "hold"; setOrder("hold"); refreshHoldRow(); }
+};
+function refreshHoldRow() { $("hold-row").classList.toggle("disabled", S.order !== "hold"); }
+refreshHoldRow();
+function holdLabel(u) {
+  if (u.order !== "hold") return "march";
+  return u.holdTime == null ? "hold (forever)" : `hold ${u.holdTime} s, then march`;
+}
 const setTool = segment("tool-seg", "tool", (v) => { S.tool = v; });
 segment("speed-seg", "speed", (v) => { S.speed = +v; });
 
@@ -132,8 +142,8 @@ $("reset").onclick = () => enterDeploy();
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   if (e.key >= "1" && e.key <= String(S.info?.units.length ?? 0)) selectUnit(+e.key - 1);
-  else if (e.key === "m") { S.order = "march"; setOrder("march"); }
-  else if (e.key === "h") { S.order = "hold"; setOrder("hold"); }
+  else if (e.key === "m") { S.order = "march"; setOrder("march"); refreshHoldRow(); }
+  else if (e.key === "h") { S.order = "hold"; setOrder("hold"); refreshHoldRow(); }
   else if (e.key === "p") { S.tool = "place"; setTool("place"); }
   else if (e.key === "o") { S.tool = "order"; setTool("order"); }
   else if (e.key === "e") { S.tool = "erase"; setTool("erase"); }
@@ -179,7 +189,9 @@ function enterDeploy() {
 
 function startBattle() {
   if ($("start").disabled) return;
-  const toPy = (army) => JSON.stringify(army.map((u) => ({ type: u.type, x: u.x, y: u.y, order: u.order })));
+  const toPy = (army) => JSON.stringify(army.map((u) => ({
+    type: u.type, x: u.x, y: u.y, order: u.order, hold_time: u.order === "hold" ? u.holdTime : null,
+  })));
   S.seed = Math.floor(Math.random() * 2 ** 31);
   S.session.start(toPy(S.armies[0]), toPy(S.armies[1]), S.seed);
   S.cur = S.prev = readF32(S.session.snapshot());
@@ -236,7 +248,7 @@ function applyTool(p, erase) {
   if (erase || S.tool === "erase") {
     S.armies[S.side] = army.filter((u) => !near(u));
   } else if (S.tool === "order") {
-    for (const u of army) if (near(u)) u.order = S.order;
+    for (const u of army) if (near(u)) { u.order = S.order; u.holdTime = S.order === "hold" ? S.holdTime : null; }
   } else {
     placeAround(p);
   }
@@ -266,7 +278,7 @@ function placeAround(p) {
       break;
     }
     const free = army.every((u) => Math.hypot(u.x - q.x, u.y - q.y) >= r + S.info.units[u.type].radius + 0.15);
-    if (free) army.push({ type, x: q.x, y: q.y, order: S.order });
+    if (free) army.push({ type, x: q.x, y: q.y, order: S.order, holdTime: S.order === "hold" ? S.holdTime : null });
   }
 }
 
@@ -304,7 +316,8 @@ function layout() {
 }
 new ResizeObserver(layout).observe(canvas);
 
-function drawBody(c, x, y, r, type, team, facing, hp, order, dead) {
+// holdFrac: for a timed HOLD, the share of hold time left (1 during deployment); null otherwise.
+function drawBody(c, x, y, r, type, team, facing, hp, order, dead, holdFrac = null) {
   if (dead) {
     c.strokeStyle = "rgba(60,50,40,0.25)";
     c.lineWidth = Math.max(1, r * 0.25);
@@ -325,11 +338,20 @@ function drawBody(c, x, y, r, type, team, facing, hp, order, dead) {
   }
   c.fillStyle = TEAM_COLORS[team];
   c.strokeStyle = TEAM_DARK[team];
-  c.lineWidth = Math.max(1, r * (order === "hold" ? 0.32 : 0.14));
+  const timed = order === "hold" && holdFrac !== null;
+  c.lineWidth = Math.max(1, r * (order === "hold" && !timed ? 0.32 : 0.14));
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
   c.fill();
   c.stroke();
+  if (timed && holdFrac > 0) { // timed hold: dashed thick ring that runs down like a clock
+    c.lineWidth = Math.max(1.5, r * 0.32);
+    c.setLineDash([Math.max(2, r * 0.45), Math.max(1.5, r * 0.3)]);
+    c.beginPath();
+    c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(holdFrac, 1));
+    c.stroke();
+    c.setLineDash([]);
+  }
   if (type === 3) { // rider: inner ring
     c.strokeStyle = "rgba(255,255,255,0.55)";
     c.lineWidth = Math.max(1, r * 0.12);
@@ -394,7 +416,26 @@ function draw() {
 
   if (S.phase === "deploy") {
     for (const t of [0, 1]) for (const u of S.armies[t])
-      drawBody(ctx, ox + u.x * s, oy + u.y * s, units[u.type].radius * s, u.type, t, t === 0 ? 0 : Math.PI, 1, u.order, false);
+      drawBody(ctx, ox + u.x * s, oy + u.y * s, units[u.type].radius * s, u.type, t, t === 0 ? 0 : Math.PI, 1, u.order, false,
+        u.order === "hold" && u.holdTime != null ? 1 : null);
+    if (S.mouse) { // tooltip for the unit under the cursor
+      let best = null, bestD = Infinity;
+      for (const t of [0, 1]) for (const u of S.armies[t]) {
+        const d = Math.hypot(u.x - S.mouse.x, u.y - S.mouse.y);
+        if (d < units[u.type].radius + 0.2 && d < bestD) { best = u; bestD = d; }
+      }
+      if (best) {
+        const text = `${units[best.type].name} · ${holdLabel(best)}`;
+        ctx.font = `600 ${Math.round(12 * S.view.dpr)}px system-ui, sans-serif`;
+        const w = ctx.measureText(text).width + 12 * S.view.dpr, h = 22 * S.view.dpr;
+        const tx = Math.min(ox + S.mouse.x * s + 14 * S.view.dpr, canvas.width - w - 4), ty = oy + S.mouse.y * s - h - 8 * S.view.dpr;
+        ctx.fillStyle = "rgba(255,255,255,0.95)";
+        ctx.fillRect(tx, ty, w, h);
+        ctx.fillStyle = "#2b2a27";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(text, tx + 6 * S.view.dpr, ty + h / 2);
+      }
+    }
     if (S.mouse) { // brush preview
       ctx.strokeStyle = S.tool === "erase" ? "rgba(194,65,47,0.7)" : "rgba(40,40,40,0.5)";
       ctx.lineWidth = 1.5;
@@ -413,7 +454,12 @@ function draw() {
       const x = P[k] + (C[k] - P[k]) * a, y = P[k + 1] + (C[k + 1] - P[k + 1]) * a;
       const type = C[k + 3], team = C[k + 4];
       const order = C[k + 7] > 0.5 ? "hold" : "march";
-      drawBody(ctx, ox + x * s, oy + y * s, units[type].radius * s, type, team, C[k + 6], C[k + 2], order, !alive);
+      let holdFrac = null;
+      if (order === "hold" && C[k + 8] >= 0) {
+        const total = (team === 0 ? S.armies[0][i] : S.armies[1][i - S.armies[0].length])?.holdTime;
+        holdFrac = total ? C[k + 8] / total : 0;
+      }
+      drawBody(ctx, ox + x * s, oy + y * s, units[type].radius * s, type, team, C[k + 6], C[k + 2], order, !alive, holdFrac);
     }
     const Q = S.proj;
     for (let k = 0; k < Q.length; k += 3) {

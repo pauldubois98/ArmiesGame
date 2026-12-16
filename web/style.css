@@ -79,3 +79,4 @@ button.primary { background: var(--accent); color: white; border-color: var(--ac
 }
 #banner.blue { color: var(--blue); }
 #banner.red { color: var(--red); }
+#hold-row.disabled { opacity: 0.45; }

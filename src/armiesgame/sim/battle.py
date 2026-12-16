@@ -45,6 +45,7 @@ class Battle:
         self.team = np.concatenate([np.full(len(blue), BLUE), np.full(len(red), RED)]).astype(np.int64)
         self.utype = dep.types.copy()
         self.order = dep.orders.copy()
+        self.hold_until = dep.hold_times.copy()  # battle time (s) when a HOLD unit starts to MARCH
 
         # Tiny seeded jitter so units never sit exactly on top of each other.
         self.pos = dep.xy.copy() + rng.uniform(-1e-3, 1e-3, size=(n, 2))
@@ -123,9 +124,12 @@ class Battle:
         return h.hexdigest()
 
     def snapshot(self) -> np.ndarray:
-        """float32 rows: x, y, hp fraction, type, team, alive, facing, order."""
+        """float32 rows: x, y, hp fraction, type, team, alive, facing, order,
+        seconds of hold left (-1 if not on a timed hold)."""
+        timed = (self.order == HOLD) & np.isfinite(self.hold_until)
+        hold_left = np.where(timed, np.maximum(self.hold_until - self.tick * self.config.dt, 0.0), -1.0)
         return np.column_stack(
-            [self.pos, self.hp / self.max_hp, self.utype, self.team, self.alive, self.facing, self.order]
+            [self.pos, self.hp / self.max_hp, self.utype, self.team, self.alive, self.facing, self.order, hold_left]
         ).astype(np.float32)
 
     def projectile_snapshot(self) -> np.ndarray:
@@ -145,6 +149,10 @@ class Battle:
         c = self.config
         dt = c.dt
         incoming = np.zeros(self.n)
+
+        # Timed holds that have run out become MARCH orders.
+        expired = (self.order == HOLD) & (self.tick * dt >= self.hold_until - 1e-9)
+        self.order[expired] = MARCH
 
         idx = np.flatnonzero(self.alive)
         m = len(idx)

@@ -16,8 +16,10 @@ from .units import COST, MILITIA, PIKEMAN, RADIUS, RIDER, SLINGER
 
 
 def block(utype: int, count: int, x: float, y: float, cols: int, order: int = MARCH,
-          spacing: float | None = None) -> Deployment:
-    """A rectangular block centred on (x, y). ``cols`` units deep (along x)."""
+          spacing: float | None = None, hold_time: float = np.inf) -> Deployment:
+    """A rectangular block centred on (x, y). ``cols`` units deep (along x).
+
+    ``hold_time``: seconds a HOLD block holds before marching (inf = forever)."""
     if count <= 0:
         return Deployment()
     s = spacing if spacing is not None else 2 * RADIUS[utype] + 0.25
@@ -26,7 +28,7 @@ def block(utype: int, count: int, x: float, y: float, cols: int, order: int = MA
     cx = (k % cols - (cols - 1) / 2) * s
     cy = (k // cols - (rows - 1) / 2) * s
     xy = np.column_stack([x - cx, y + cy])  # first column faces the enemy (larger x)
-    return Deployment(np.full(count, utype), xy, np.full(count, order))
+    return Deployment(np.full(count, utype), xy, np.full(count, order), np.full(count, float(hold_time)))
 
 
 def _shield_wall(c: BattleConfig) -> Deployment:

@@ -27,7 +27,9 @@ tests/
 | Rider | 36 | 10 | 1.2 s | 0.4 | 3.0 | 5 | fast, ×1.5 vs slinger |
 
 Range is edge to edge. **MARCH**: go for the nearest enemy. **HOLD**: stay at
-your post, but step out up to 4 units to fight enemies that come close.
+your post, but step out up to 4 units to fight enemies that come close. A HOLD
+order has a duration: forever (default) or N seconds, after which the unit
+marches (`hold_time` in deployments, null = forever).
 If nothing moves and no damage is dealt for 3 s (e.g. both armies hold out of
 reach), every HOLD unit switches to MARCH so the battle can't stall.
 
@@ -43,10 +45,14 @@ disagree about the rules. No build step.
 
 - Pick a side (Tab), a unit (1–4), an order (M/H), then click or drag in the
   shaded zone. The brush slider paints blocks; right-drag erases.
-- **Set order** paints the current order onto existing units.
+- **Hold for** sets how long new HOLD orders last (forever, or 2–60 s then
+  march). **Set order** paints the current order and hold time onto existing
+  units. Hover a unit to see its order.
+- Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
+  that runs down like a clock during the battle.
 - Presets, Random and "Copy to other side" fill a side quickly.
 - Space: fight / pause / back to deployment. Speed ½× to 4× (1× = 4 simulated seconds per real second).
-- HOLD units have a thick outline; MARCH units have a small arrow in front.
+- MARCH units have a small arrow in front.
 
 ## Commands
 

@@ -142,3 +142,39 @@ def test_random_deployment_respects_budget_and_zone():
 def test_result_margin():
     r = duel(PIKEMAN, RIDER, 5, 3).run()
     assert r.winner == BLUE and r.margin(BLUE) > 0 and r.margin(RED) < 0
+
+
+def test_timed_hold_switches_to_march_on_time():
+    blue = block(PIKEMAN, 2, 5, MID, 1, HOLD, hold_time=5.0) + block(PIKEMAN, 2, 5, MID + 6, 1, HOLD)
+    red = block(PIKEMAN, 2, 5, MID, 1, HOLD).mirrored(C.width)
+    b = Battle(blue, red, seed=0, config=BattleConfig(stall_seconds=0))
+    for _ in range(99):  # 4.95 s
+        b.step()
+    assert (b.order == HOLD).all()
+    b.step()  # tick at t = 5.0 s
+    b.step()
+    assert b.order[:2].tolist() == [MARCH, MARCH]  # timed block marches
+    assert (b.order[2:] == HOLD).all()  # forever-hold units keep holding
+    x0 = b.pos[0, 0]
+    for _ in range(20):
+        b.step()
+    assert b.pos[0, 0] > x0 + 1  # and actually moves towards the enemy
+
+
+def test_hold_time_snapshot_and_roundtrip():
+    dep = block(SLINGER, 2, 10, MID, 1, HOLD, hold_time=8.0) + block(MILITIA, 1, 12, MID, 1, HOLD)
+    units = dep.to_units()
+    assert [u["hold_time"] for u in units] == [8.0, 8.0, None]  # null = forever
+    again = Deployment.from_units(units)
+    assert again.hold_times[0] == 8.0 and np.isinf(again.hold_times[2])
+    b = Battle(again, block(MILITIA, 1, 10, MID, 1, HOLD).mirrored(C.width), seed=0)
+    for _ in range(20):  # 1 s
+        b.step()
+    left = b.snapshot()[:, 8]
+    assert np.allclose(left[:2], 7.0) and left[2] == -1 and left[3] == -1
+
+
+def test_negative_hold_time_rejected():
+    import pytest
+    with pytest.raises(ValueError):
+        Deployment.from_units([("militia", 5, 5, "hold", -1)])

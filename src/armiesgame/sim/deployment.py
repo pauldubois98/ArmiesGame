@@ -28,40 +28,56 @@ class Deployment:
     types: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
     xy: np.ndarray = field(default_factory=lambda: np.zeros((0, 2), dtype=np.float64))
     orders: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
+    # Seconds a HOLD unit holds before it starts to MARCH; inf = hold for the whole battle.
+    # Ignored for MARCH units. None means inf for every unit.
+    hold_times: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         self.types = np.asarray(self.types, dtype=np.int64).reshape(-1)
         self.xy = np.asarray(self.xy, dtype=np.float64).reshape(-1, 2)
         self.orders = np.asarray(self.orders, dtype=np.int64).reshape(-1)
-        if not (len(self.types) == len(self.xy) == len(self.orders)):
-            raise ValueError("types, xy and orders must have the same length")
+        if self.hold_times is None:
+            self.hold_times = np.full(len(self.types), np.inf)
+        self.hold_times = np.asarray(self.hold_times, dtype=np.float64).reshape(-1)
+        if not (len(self.types) == len(self.xy) == len(self.orders) == len(self.hold_times)):
+            raise ValueError("types, xy, orders and hold_times must have the same length")
         if len(self.types) and (self.types.min() < 0 or self.types.max() >= NUM_TYPES):
             raise ValueError("unknown unit type")
         if len(self.orders) and not np.isin(self.orders, (MARCH, HOLD)).all():
             raise ValueError("unknown order")
+        if len(self.hold_times) and (np.isnan(self.hold_times).any() or (self.hold_times < 0).any()):
+            raise ValueError("hold_times must be >= 0 (inf = forever)")
 
     def __len__(self) -> int:
         return len(self.types)
 
     @classmethod
     def from_units(cls, units: Iterable) -> Deployment:
-        """From (type, x, y[, order]) tuples or {"type","x","y","order"} dicts."""
-        types, xy, orders = [], [], []
+        """From (type, x, y[, order[, hold_time]]) tuples or {"type","x","y","order","hold_time"} dicts.
+
+        A missing or null hold_time means hold forever."""
+        types, xy, orders, holds = [], [], [], []
         for u in units:
             if isinstance(u, dict):
-                t, x, y, o = u["type"], u["x"], u["y"], u.get("order", MARCH)
+                t, x, y = u["type"], u["x"], u["y"]
+                o, h = u.get("order", MARCH), u.get("hold_time")
             else:
                 t, x, y, *rest = u
                 o = rest[0] if rest else MARCH
+                h = rest[1] if len(rest) > 1 else None
             types.append(type_id(t))
             xy.append((float(x), float(y)))
             orders.append(order_id(o))
-        return cls(np.array(types, dtype=np.int64), np.array(xy).reshape(-1, 2), np.array(orders, dtype=np.int64))
+            holds.append(np.inf if h is None else float(h))
+        return cls(np.array(types, dtype=np.int64), np.array(xy).reshape(-1, 2),
+                   np.array(orders, dtype=np.int64), np.array(holds, dtype=np.float64))
 
     def to_units(self) -> list[dict]:
+        """JSON-friendly; hold_time is null for "forever" (JSON has no infinity)."""
         return [
-            {"type": UNIT_TYPES[t].name, "x": float(x), "y": float(y), "order": ORDER_NAMES[o]}
-            for t, (x, y), o in zip(self.types, self.xy, self.orders)
+            {"type": UNIT_TYPES[t].name, "x": float(x), "y": float(y), "order": ORDER_NAMES[o],
+             "hold_time": None if np.isinf(h) else float(h)}
+            for t, (x, y), o, h in zip(self.types, self.xy, self.orders, self.hold_times)
         ]
 
     def cost(self) -> int:
@@ -74,13 +90,14 @@ class Deployment:
         """Reflect left<->right, e.g. to turn a blue formation into a red one."""
         xy = self.xy.copy()
         xy[:, 0] = width - xy[:, 0]
-        return Deployment(self.types.copy(), xy, self.orders.copy())
+        return Deployment(self.types.copy(), xy, self.orders.copy(), self.hold_times.copy())
 
     def __add__(self, other: Deployment) -> Deployment:
         return Deployment(
             np.concatenate([self.types, other.types]),
             np.concatenate([self.xy, other.xy]),
             np.concatenate([self.orders, other.orders]),
+            np.concatenate([self.hold_times, other.hold_times]),
         )
 
 
