@@ -9,28 +9,42 @@ MID = C.height / 2
 
 
 def duel(a: int, b: int, n_a: int = 1, n_b: int = 1, **cfg) -> Battle:
-    config = BattleConfig(cooldown_jitter=False, **cfg)
+    config = BattleConfig(**cfg)
     blue = block(a, n_a, 15, MID, cols=1)
     red = block(b, n_b, 15, MID, cols=1).mirrored(config.width)
-    return Battle(blue, red, seed=0, config=config)
+    return Battle(blue, red, config=config)
 
 
-def test_deterministic_same_seed():
+def test_battle_is_deterministic():
     blue = preset("balanced")
     red = preset("skirmishers", RED)
-    a, b = Battle(blue, red, seed=7), Battle(blue, red, seed=7)
+    a, b = Battle(blue, red), Battle(blue, red)
     for _ in range(300):
         a.step(); b.step()
     assert a.state_hash() == b.state_hash()
     assert a.run() == b.run()
 
 
-def test_different_seed_changes_battle():
-    blue, red = preset("balanced"), preset("balanced", RED)
-    a, b = Battle(blue, red, seed=1), Battle(blue, red, seed=2)
-    for _ in range(200):
-        a.step(); b.step()
-    assert a.state_hash() != b.state_hash()
+def test_mirror_match_stays_symmetric():
+    """No hidden randomness or index bias: an army against its own mirror image stays a mirror image."""
+    blue = preset("balanced")
+    b = Battle(blue, blue.mirrored(C.width))
+    n = len(blue)
+    for _ in range(400):
+        b.step()
+        assert np.allclose(b.pos[:n, 0], C.width - b.pos[n:, 0]) and np.allclose(b.pos[:n, 1], b.pos[n:, 1])
+        assert np.array_equal(b.alive[:n], b.alive[n:]) and np.allclose(b.hp[:n], b.hp[n:])
+    assert b.run().winner is None
+
+
+def test_units_on_the_same_spot_separate():
+    stacked = Deployment.from_units([("pikeman", 10, MID), ("pikeman", 10, MID)])
+    far = block(MILITIA, 1, 5, MID, 1, HOLD).mirrored(C.width)
+    b = Battle(stacked, far, config=BattleConfig(stall_seconds=0))
+    b.order[:2] = HOLD  # stay put so only separation moves them
+    for _ in range(40):
+        b.step()
+    assert np.linalg.norm(b.pos[0] - b.pos[1]) > 0.5
 
 
 def test_identical_duel_is_simultaneous_draw():
@@ -58,7 +72,7 @@ def test_hold_units_stay_near_post():
     config = BattleConfig(stall_seconds=0)  # stalemate breaker off: test HOLD on its own
     blue = block(PIKEMAN, 5, 10, MID, cols=1, order=HOLD)
     red = block(SLINGER, 5, 10, MID, cols=1, order=HOLD).mirrored(config.width)
-    b = Battle(blue, red, seed=0, config=config)
+    b = Battle(blue, red, config=config)
     start = b.pos.copy()
     for _ in range(400):
         b.step()
@@ -74,7 +88,7 @@ def test_hold_vs_hold_out_of_range_times_out_without_breaker():
 
 
 def test_stalemate_breaker_makes_holding_armies_fight():
-    b = Battle(preset("shield wall"), preset("shield wall", RED), seed=0)
+    b = Battle(preset("shield wall"), preset("shield wall", RED))
     r = b.run()
     assert b.stall_broken
     assert r.ticks < C.max_ticks  # resolved, not a timeout
@@ -82,7 +96,7 @@ def test_stalemate_breaker_makes_holding_armies_fight():
 
 
 def test_stalemate_breaker_waits_for_stall_seconds():
-    b = Battle(block(PIKEMAN, 3, 5, MID, 1, HOLD), block(PIKEMAN, 3, 5, MID, 1, HOLD).mirrored(C.width), seed=0)
+    b = Battle(block(PIKEMAN, 3, 5, MID, 1, HOLD), block(PIKEMAN, 3, 5, MID, 1, HOLD).mirrored(C.width))
     for _ in range(int(C.stall_seconds / C.dt) - 2):
         b.step()
     assert not b.stall_broken and (b.order == HOLD).all()
@@ -92,13 +106,13 @@ def test_stalemate_breaker_waits_for_stall_seconds():
 
 
 def test_marching_armies_never_trigger_breaker():
-    b = Battle(preset("horde"), preset("balanced", RED), seed=0)
+    b = Battle(preset("horde"), preset("balanced", RED))
     b.run()
     assert not b.stall_broken
 
 
 def test_units_stay_inside_arena():
-    b = Battle(preset("horde"), preset("cavalry charge", RED), seed=3)
+    b = Battle(preset("horde"), preset("cavalry charge", RED))
     while not b.done:
         b.step()
         assert (b.pos >= 0).all() and (b.pos[:, 0] <= C.width).all() and (b.pos[:, 1] <= C.height).all()
@@ -107,7 +121,7 @@ def test_units_stay_inside_arena():
 def test_units_do_not_pile_up():
     blue = block(MILITIA, 40, 15, MID, 4)
     red = block(MILITIA, 1, 2, MID, 1, HOLD).mirrored(C.width)
-    b = Battle(blue, red, seed=0)
+    b = Battle(blue, red)
     for _ in range(200):
         b.step()
     P = b.pos[b.alive]
@@ -147,7 +161,7 @@ def test_result_margin():
 def test_timed_hold_switches_to_march_on_time():
     blue = block(PIKEMAN, 2, 5, MID, 1, HOLD, hold_time=5.0) + block(PIKEMAN, 2, 5, MID + 6, 1, HOLD)
     red = block(PIKEMAN, 2, 5, MID, 1, HOLD).mirrored(C.width)
-    b = Battle(blue, red, seed=0, config=BattleConfig(stall_seconds=0))
+    b = Battle(blue, red, config=BattleConfig(stall_seconds=0))
     for _ in range(99):  # 4.95 s
         b.step()
     assert (b.order == HOLD).all()
@@ -167,7 +181,7 @@ def test_hold_time_snapshot_and_roundtrip():
     assert [u["hold_time"] for u in units] == [8.0, 8.0, None]  # null = forever
     again = Deployment.from_units(units)
     assert again.hold_times[0] == 8.0 and np.isinf(again.hold_times[2])
-    b = Battle(again, block(MILITIA, 1, 10, MID, 1, HOLD).mirrored(C.width), seed=0)
+    b = Battle(again, block(MILITIA, 1, 10, MID, 1, HOLD).mirrored(C.width))
     for _ in range(20):  # 1 s
         b.step()
     left = b.snapshot()[:, 8]

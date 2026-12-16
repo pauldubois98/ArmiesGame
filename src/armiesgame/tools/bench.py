@@ -17,7 +17,7 @@ from .runner import Job, run_many
 
 def _jobs(budget: int, n: int, seed0: int = 0) -> list[Job]:
     rng = np.random.default_rng(seed0)
-    return [Job(random_deployment(rng, budget, BLUE), random_deployment(rng, budget, RED), seed=i) for i in range(n)]
+    return [Job(random_deployment(rng, budget, BLUE), random_deployment(rng, budget, RED)) for _ in range(n)]
 
 
 def main() -> None:
@@ -36,7 +36,7 @@ def main() -> None:
         t0 = time.perf_counter()
         ticks = 0
         for j in jobs:
-            b = Battle(j.blue, j.red, seed=j.seed)
+            b = Battle(j.blue, j.red)
             ticks += b.run().ticks
         single = time.perf_counter() - t0
 

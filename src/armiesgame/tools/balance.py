@@ -1,10 +1,11 @@
 """Balance report.
 
-    uv run python -m armiesgame.tools.balance [--budget 60] [--seeds 8]
+    uv run python -m armiesgame.tools.balance [--budget 60] [--armies 40]
 
 1. Pure matchups: an army of only type A vs only type B at equal cost,
    both marching. Cell = win rate of the row type (draw = 0.5), averaged
-   over seeds and over which side each army starts on.
+   over which side each army starts on. Battles are deterministic, so each
+   pairing is played once per side.
 2. Side bias: random armies vs their own mirror image. Should be ~50%.
 3. Presets round robin: win rate of each preset army against the others.
 """
@@ -30,14 +31,13 @@ def pure_army(t: int, budget: int):
     return block(t, n, C.deploy_depth - 3 - cols, C.height / 2, cols=cols)
 
 
-def matchup_matrix(budget: int, seeds: int, workers: int) -> np.ndarray:
+def matchup_matrix(budget: int, workers: int) -> np.ndarray:
     jobs, keys = [], []
     for a in range(NUM_TYPES):
         for b in range(NUM_TYPES):
-            for s in range(seeds):
-                A, B = pure_army(a, budget), pure_army(b, budget)
-                jobs.append(Job(A, B.mirrored(C.width), seed=s)); keys.append((a, b, BLUE))
-                jobs.append(Job(B, A.mirrored(C.width), seed=s)); keys.append((a, b, RED))
+            A, B = pure_army(a, budget), pure_army(b, budget)
+            jobs.append(Job(A, B.mirrored(C.width))); keys.append((a, b, BLUE))
+            jobs.append(Job(B, A.mirrored(C.width))); keys.append((a, b, RED))
     results = run_many(jobs, workers=workers)
     M = np.zeros((NUM_TYPES, NUM_TYPES))
     for a in range(NUM_TYPES):
@@ -50,22 +50,21 @@ def matchup_matrix(budget: int, seeds: int, workers: int) -> np.ndarray:
 def side_bias(budget: int, n: int, workers: int) -> float:
     rng = np.random.default_rng(123)
     jobs = []
-    for s in range(n):
+    for _ in range(n):
         d = random_deployment(rng, budget, BLUE)
-        jobs.append(Job(d, d.mirrored(C.width), seed=s))
+        jobs.append(Job(d, d.mirrored(C.width)))
     return win_rate(run_many(jobs, workers=workers), BLUE)
 
 
-def preset_table(seeds: int, workers: int) -> dict[str, float]:
+def preset_table(workers: int) -> dict[str, float]:
     names = list(PRESETS)
     jobs, keys = [], []
     for a in names:
         for b in names:
             if a == b:
                 continue
-            for s in range(seeds):
-                jobs.append(Job(preset(a), preset(b, RED), seed=s)); keys.append((a, BLUE))
-                jobs.append(Job(preset(b), preset(a, RED), seed=s)); keys.append((a, RED))
+            jobs.append(Job(preset(a), preset(b, RED))); keys.append((a, BLUE))
+            jobs.append(Job(preset(b), preset(a, RED))); keys.append((a, RED))
     results = run_many(jobs, workers=workers)
     return {a: np.mean([win_rate([r], side) for r, (k, side) in zip(results, keys) if k == a]) for a in names}
 
@@ -73,22 +72,22 @@ def preset_table(seeds: int, workers: int) -> dict[str, float]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--budget", type=int, default=60)
-    ap.add_argument("--seeds", type=int, default=8)
+    ap.add_argument("--armies", type=int, default=40, help="random armies for the side-bias check")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     args = ap.parse_args()
 
     names = [u.name for u in UNIT_TYPES]
-    M = matchup_matrix(args.budget, args.seeds, args.workers)
+    M = matchup_matrix(args.budget, args.workers)
     print(f"Pure matchups at budget {args.budget} (row win rate vs column):")
     print(" " * 9 + "".join(f"{n:>9}" for n in names) + f"{'mean':>9}")
     for i, n in enumerate(names):
         others = [M[i, j] for j in range(NUM_TYPES) if j != i]
         print(f"{n:>9}" + "".join(f"{v:>9.2f}" for v in M[i]) + f"{np.mean(others):>9.2f}")
 
-    print(f"\nSide bias (blue win rate, random army vs its mirror): {side_bias(args.budget, 40 * args.seeds // 8 or 40, args.workers):.2f}")
+    print(f"\nSide bias (blue win rate, random army vs its mirror): {side_bias(args.budget, args.armies, args.workers):.2f}")
 
     print("\nPreset round robin (win rate vs the other presets):")
-    for name, wr in sorted(preset_table(args.seeds, args.workers).items(), key=lambda kv: -kv[1]):
+    for name, wr in sorted(preset_table(args.workers).items(), key=lambda kv: -kv[1]):
         print(f"  {name:<16} {wr:.2f}")
 
 

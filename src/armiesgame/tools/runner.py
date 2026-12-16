@@ -14,12 +14,11 @@ from ..sim import Battle, BattleConfig, BattleResult, Deployment
 class Job:
     blue: Deployment
     red: Deployment
-    seed: int = 0
     config: BattleConfig | None = None
 
 
 def run_job(job: Job) -> BattleResult:
-    return Battle(job.blue, job.red, seed=job.seed, config=job.config).run()
+    return Battle(job.blue, job.red, config=job.config).run()
 
 
 def run_many(jobs: Iterable[Job], workers: int | None = None, chunksize: int = 4) -> list[BattleResult]:

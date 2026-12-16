@@ -24,7 +24,7 @@ const S = {
   side: 0, unit: 0, order: "march", holdTime: null, tool: "place", brush: 1.5, budget: 60,
   phase: "loading",             // loading | deploy | battle | done
   paused: false, speed: 1, acc: 0, last: 0,
-  prev: null, cur: null, proj: null, status: null, seed: 0,
+  prev: null, cur: null, proj: null, status: null,
   view: { scale: 1, ox: 0, oy: 0, dpr: 1 },
   mouse: null, drag: 0, lastPaint: null, // drag: 0 none, 1 left, 2 right
 };
@@ -206,7 +206,7 @@ function buildStatsPanel() {
     `<b>Hold</b>: stay at the post; step out up to ${c.hold_leash} to fight enemies that come close. Timed holds then march.`,
     `If nothing moves and no damage is dealt for ${c.stall_seconds} s, every holding unit marches.`,
     `Battle ends when a side is wiped out; after ${(c.max_ticks * c.dt).toFixed(0)} s it is a draw.`,
-    `Each unit's first attack is randomly delayed (set by the battle seed), so armies do not strike in lockstep.`,
+    `No randomness: the same two deployments always give the same battle. Every unit can strike as soon as an enemy is in range.`,
   ].map((t) => `<li>${t}</li>`).join("");
   selectUnit(S.unit);
 }
@@ -322,15 +322,14 @@ function startBattle() {
   const toPy = (army) => JSON.stringify(army.map((u) => ({
     type: u.type, x: u.x, y: u.y, order: u.order, hold_time: u.order === "hold" ? u.holdTime : null,
   })));
-  S.seed = Math.floor(Math.random() * 2 ** 31);
-  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]), S.seed);
+  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]));
   S.cur = S.prev = readF32(S.session.snapshot());
   S.proj = readF32(S.session.projectiles());
   S.status = JSON.parse(S.session.status());
   S.acc = 0;
   S.stallShown = false;
   S.phase = "battle";
-  setStatus(`Battle · seed ${S.seed}`);
+  setStatus(`Battle`);
   refreshPanel();
 }
 
@@ -341,7 +340,7 @@ function endBattle() {
   banner.hidden = false;
   banner.className = w === 0 ? "blue" : w === 1 ? "red" : "";
   banner.textContent = w === 0 ? "Blue wins" : w === 1 ? "Red wins" : "Draw";
-  setStatus(`Finished · seed ${S.seed} · space to go back to deployment`);
+  setStatus(`Finished · space to go back to deployment`);
   refreshPanel();
 }
 
@@ -627,7 +626,7 @@ function frame(t) {
       $("clock").textContent = `${st.seconds.toFixed(1)} s · blue ${st.survivors[0]} · red ${st.survivors[1]}`;
       if (st.stall_broken && !S.stallShown) {
         S.stallShown = true;
-        setStatus(`Battle · seed ${S.seed} · stalemate: every unit on HOLD now marches`);
+        setStatus(`Battle · stalemate: every unit on HOLD now marches`);
       }
       if (st.done) endBattle();
     }

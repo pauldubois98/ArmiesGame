@@ -9,7 +9,7 @@ def test_session_roundtrip():
     assert [u["name"] for u in info["units"]] == ["militia", "pikeman", "slinger", "rider"]
     blue = s.preset("balanced", 0)
     red = s.random_army(60, 1, seed=3)
-    s.start(blue, red, 5)
+    s.start(blue, red)
     n = len(json.loads(blue)) + len(json.loads(red))
     assert s.snapshot().shape == (n * 9,)
     s.step(100)
@@ -21,7 +21,7 @@ def test_session_roundtrip():
 def test_js_style_units_accepted():
     s = Session()
     s.start(json.dumps([{"type": 1, "x": 10, "y": 20, "order": "hold"}]),
-            json.dumps([{"type": 3, "x": 50, "y": 20, "order": "march"}]), 0)
+            json.dumps([{"type": 3, "x": 50, "y": 20, "order": "march"}]))
     assert s.battle.order.tolist() == [1, 0]
 
 

@@ -37,10 +37,10 @@ class Session:
         dep = random_deployment(np.random.default_rng(seed), budget, team, self.config)
         return json.dumps(dep.to_units())
 
-    def start(self, blue_json: str, red_json: str, seed: int) -> None:
+    def start(self, blue_json: str, red_json: str) -> None:
         blue = Deployment.from_units(json.loads(blue_json))
         red = Deployment.from_units(json.loads(red_json))
-        self.battle = Battle(blue, red, seed=int(seed), config=self.config)
+        self.battle = Battle(blue, red, config=self.config)
 
     def step(self, n: int = 1) -> None:
         for _ in range(int(n)):

@@ -33,6 +33,9 @@ marches (`hold_time` in deployments, null = forever).
 If nothing moves and no damage is dealt for 3 s (e.g. both armies hold out of
 reach), every HOLD unit switches to MARCH so the battle can't stall.
 
+Battles have no randomness: the same two deployments always play out the
+same way, so a battle is replayed from its two deployments alone.
+
 ## Play in the browser
 
 ```bash
@@ -73,5 +76,5 @@ uv run python -m armiesgame.tools.bench       # battles per second
 
 ```python
 from armiesgame.sim import Battle, preset, RED
-result = Battle(preset("balanced"), preset("horde", RED), seed=0).run()
+result = Battle(preset("balanced"), preset("horde", RED)).run()
 ```

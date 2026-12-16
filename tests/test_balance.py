@@ -10,8 +10,7 @@ C = BattleConfig()
 
 
 @pytest.mark.parametrize("winner,loser", [(PIKEMAN, RIDER), (RIDER, SLINGER), (SLINGER, PIKEMAN)])
-@pytest.mark.parametrize("seed", [0, 1])
-def test_counter_triangle(winner, loser, seed):
+def test_counter_triangle(winner, loser):
     W, L = pure_army(winner, 60), pure_army(loser, 60)
-    assert Battle(W, L.mirrored(C.width), seed=seed).run().winner == BLUE
-    assert Battle(L, W.mirrored(C.width), seed=seed).run().winner == RED
+    assert Battle(W, L.mirrored(C.width)).run().winner == BLUE
+    assert Battle(L, W.mirrored(C.width)).run().winner == RED

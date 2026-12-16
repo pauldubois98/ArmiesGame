@@ -36,9 +36,9 @@ class BattleResult:
 
 
 class Battle:
-    def __init__(self, blue: Deployment, red: Deployment, seed: int = 0, config: BattleConfig | None = None):
+    def __init__(self, blue: Deployment, red: Deployment, config: BattleConfig | None = None):
+        # Fully deterministic: the same two deployments always give the same battle.
         self.config = c = config or BattleConfig()
-        self.rng = rng = np.random.default_rng(seed)
         dep = blue + red
         n = len(dep)
         self.n = n
@@ -47,8 +47,7 @@ class Battle:
         self.order = dep.orders.copy()
         self.hold_until = dep.hold_times.copy()  # battle time (s) when a HOLD unit starts to MARCH
 
-        # Tiny seeded jitter so units never sit exactly on top of each other.
-        self.pos = dep.xy.copy() + rng.uniform(-1e-3, 1e-3, size=(n, 2))
+        self.pos = dep.xy.astype(float).copy()
         self.radius = RADIUS[self.utype]
         self._clamp_to_arena()
         self.anchor = self.pos.copy()
@@ -60,10 +59,7 @@ class Battle:
         self.speed = SPEED[self.utype]
         self.mass = MASS[self.utype]
         self.ranged = RANGED[self.utype]
-        if c.cooldown_jitter:
-            self.cooldown = rng.uniform(0.0, INTERVAL[self.utype])
-        else:
-            self.cooldown = np.zeros(n)
+        self.cooldown = np.zeros(n)  # everyone can strike as soon as an enemy is in range
         self.target = np.full(n, -1, dtype=np.int64)
         self.facing = np.where(self.team == BLUE, 0.0, np.pi)
 
@@ -202,7 +198,15 @@ class Battle:
         overlap[ar, ar] = 0.0
         M = self.mass[idx]
         share = M[None, :] / (M[:, None] + M[None, :])
-        push = -np.einsum("ij,ijk->ik", overlap * share / safe, d) * c.separation
+        # Units on exactly the same spot have no direction to separate along:
+        # push them apart vertically, the lower index downwards (antisymmetric,
+        # and unchanged by mirroring the arena left/right).
+        u = d / safe[:, :, None]
+        same = (dist < 1e-9) & (overlap > 0)
+        if same.any():
+            u[same] = 0.0
+            u[..., 1] = np.where(same, np.sign(ar[None, :] - ar[:, None]), u[..., 1])
+        push = -np.einsum("ij,ijk->ik", overlap * share, u) * c.separation
 
         newP = P + move + push
         if hold.any():
