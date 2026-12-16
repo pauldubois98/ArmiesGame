@@ -45,7 +45,7 @@ disagree about the rules. No build step.
   shaded zone. The brush slider paints blocks; right-drag erases.
 - **Set order** paints the current order onto existing units.
 - Presets, Random and "Copy to other side" fill a side quickly.
-- Space: fight / pause / back to deployment. Speed ½× to 4×.
+- Space: fight / pause / back to deployment. Speed ½× to 4× (1× = 4 simulated seconds per real second).
 - HOLD units have a thick outline; MARCH units have a small arrow in front.
 
 ## Commands

@@ -11,6 +11,7 @@ const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
 const SNAP_COLS = 8; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold)
+const BASE_SPEED = 4;  // simulated seconds per real second at "1×"
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("field");
@@ -430,7 +431,7 @@ function frame(t) {
   const dt = Math.min((t - (S.last || t)) / 1000, 0.1);
   S.last = t;
   if (S.phase === "battle" && !S.paused) {
-    S.acc += dt * S.speed;
+    S.acc += dt * S.speed * BASE_SPEED;
     let n = Math.floor(S.acc / S.info.dt);
     if (n > 0) {
       n = Math.min(n, 20);
