@@ -5,14 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Armies</title>
   <link rel="stylesheet" href="style.css">
-  <!-- Start the big downloads (~9 MB on a first visit) right away, in parallel,
-       instead of one after another as Pyodide discovers it needs them.
-       Keep these in step with the Pyodide version below. -->
-  <link rel="preload" href="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.asm.wasm" as="fetch" crossorigin>
-  <link rel="preload" href="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/python_stdlib.zip" as="fetch" crossorigin>
-  <link rel="preload" href="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide-lock.json" as="fetch" crossorigin>
-  <link rel="preload" href="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl" as="fetch" crossorigin>
-  <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+  <!-- Python (Pyodide + numpy) runs in web/sim-worker.js, off the main thread. -->
 </head>
 <body>
   <header>

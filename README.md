@@ -14,7 +14,8 @@ src/armiesgame/
            deployment.py, formations.py (presets), config.py
   tools/   runner.py (parallel batches), bench.py, balance.py
   web_bridge.py   JSON/array API the browser calls
-web/       index.html, main.js, style.css (static; Python runs via Pyodide)
+web/       index.html, main.js (editor, playback, drawing), style.css,
+           sim-worker.js (runs the Python simulation via Pyodide in a Web Worker)
 tests/
 ```
 
@@ -52,11 +53,15 @@ The arena is a 60 × 40 grid of 1×1 terrain cells:
 | Rocks | impassable; projectiles fly over |
 
 Units walk straight at their target. When the straight line crosses a river
-or rocks, they follow a distance map (flow field, updated every second) to
+or rocks, they follow a distance map (flow field, updated every 1.5 s) to
 the nearest reachable enemy, e.g. over a bridge. With no way across, they walk
 up to the obstacle (slingers can then shoot over it), and if nothing can
 happen any more the battle ends as a draw. Units can't be placed on rivers or
-rocks. Obstacles make a step about 1.5× slower.
+rocks. Obstacles make a step about 1.6× slower.
+
+Preset maps: open field, river crossing, twin woods, rocky pass, forest river
+and deep forest (a wood across the whole middle with two paths, a central
+clearing and wooded corners).
 
 ## Play in the browser
 
@@ -64,15 +69,19 @@ rocks. Obstacles make a step about 1.5× slower.
 uv run armiesgame          # serves the repo, open http://127.0.0.1:8000/web/
 ```
 
-The page loads Pyodide (Python 3.14 + numpy, from the jsDelivr CDN) and the
-same `src/armiesgame` files the tests use, so the browser and Python can't
-disagree about the rules. No build step.
+A Web Worker loads Pyodide (Python 3.14 + numpy, from the jsDelivr CDN) and
+the same `src/armiesgame` files the tests use, so the browser and Python can't
+disagree about the rules. No build step. The worker computes each battle ahead
+as fast as it can and streams a snapshot every 2 ticks; the page replays them
+at the chosen speed and interpolates, so drawing never slows the simulation.
+Playback starts after a ~0.15 s head start; 16× then runs at full speed on
+every preset map with the largest preset armies.
 
 Loading: a first visit downloads ~9 MB from the CDN (Python runtime 3.4 MB,
 standard library 2.5 MB, numpy 2.9 MB); after that the browser cache serves
 them and startup takes ~1.5 s, almost all of it Python booting in WebAssembly.
-The console logs a breakdown (`[armies] ready …`). If you bump the Pyodide
-version, update the preload links in `web/index.html` too.
+The console logs a breakdown (`[armies] ready …`). The Pyodide version is set
+in `web/sim-worker.js`.
 
 - The two side cards at the top pick the side you edit (Tab) and show each
   side's budget as a bar. The left panel has two tabs: **Army** and **Map**.
@@ -94,7 +103,7 @@ version, update the preload links in `web/index.html` too.
   tables, and the rules. Click a column to select that unit.
 - Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated
   seconds per real second). A bar above the field shows each side's remaining
-  army value during the battle. 4× holds full speed on every preset map.
+  army value during the battle.
 
 ## Commands
 

@@ -46,7 +46,7 @@ class BattleResult:
 
 
 class Battle:
-    FLOW_EVERY = 20  # ticks between flow-field updates (1 s)
+    FLOW_EVERY = 30  # ticks between flow-field updates (1.5 s)
     SIGHT_EVERY = 5  # ticks between "is the straight way blocked?" checks (0.25 s)
 
     def __init__(self, blue: Deployment, red: Deployment, config: BattleConfig | None = None,
@@ -64,6 +64,7 @@ class Battle:
         dep = blue + red
         n = len(dep)
         self.n = n
+        self.n_blue = len(blue)
         self.team = np.concatenate([np.full(len(blue), BLUE), np.full(len(red), RED)]).astype(np.int64)
         self.utype = dep.types.copy()
         self.order = dep.orders.copy()
@@ -74,6 +75,8 @@ class Battle:
         cpos[:, 0] = np.round((cpos[:, 0] - self.half_w) * GRID) / GRID
         self.cpos = cpos  # positions relative to the arena centre (x only)
         self.radius = RADIUS[self.utype]
+        self._clamp_lo = np.column_stack([np.full(n, -self.half_w), np.zeros(n)]) + self.radius[:, None]
+        self._clamp_hi = np.column_stack([np.full(n, self.half_w), np.full(n, float(c.height))]) - self.radius[:, None]
         self._clamp_to_arena()
         self.anchor = self.cpos.copy()
 
@@ -101,6 +104,11 @@ class Battle:
         self.initial_value = (int(COST[blue.types].sum()), int(COST[red.types].sum()))
         self.damage_dealt = np.zeros(2)
 
+        # Cached facts that don't change (or change rarely) during the battle.
+        self._obstacles = terrain.has_obstacles
+        self._has_timed = bool(np.isfinite(self.hold_until).any())
+        self._alive_n = [len(blue), len(red)]
+
     # ------------------------------------------------------------------ state
 
     @property
@@ -109,7 +117,7 @@ class Battle:
         return self.cpos + np.array([self.half_w, 0.0])
 
     def alive_count(self, team: int) -> int:
-        return int((self.alive & (self.team == team)).sum())
+        return self._alive_n[team]
 
     @property
     def done(self) -> bool:
@@ -178,34 +186,38 @@ class Battle:
         incoming = np.zeros(self.n)
 
         # Timed holds that have run out become MARCH orders.
-        expired = (self.order == HOLD) & (self.tick * dt >= self.hold_until - 1e-9)
-        self.order[expired] = MARCH
+        if self._has_timed:
+            expired = (self.order == HOLD) & (self.tick * dt >= self.hold_until - 1e-9)
+            self.order[expired] = MARCH
 
         idx = np.flatnonzero(self.alive)
         m = len(idx)
+        nb = self._alive_n[BLUE]  # living blue units come first in idx
         P = self.cpos[idx]
         T = self.team[idx]
         R = self.radius[idx]
         ar = np.arange(m)
 
-        # Pairwise geometry among living units. d[i, j] = P[j] - P[i].
-        d = P[None, :, :] - P[:, None, :]
-        dist = np.sqrt(np.einsum("ijk,ijk->ij", d, d))
+        # Pairwise geometry among living units: (dx, dy)[i, j] = P[j] - P[i].
+        px, py = P[:, 0], P[:, 1]
+        dx = px[None, :] - px[:, None]
+        dy = py[None, :] - py[:, None]
+        dist = np.sqrt(dx * dx + dy * dy)
         safe = np.maximum(dist, 1e-9)
-        edge = dist - R[:, None] - R[None, :]
+        edge = dist - (R[:, None] + R[None, :])
 
-        # --- targeting: nearest enemy, edge to edge
-        ed = np.where(T[:, None] != T[None, :], edge, np.inf)
-        tl = ed.argmin(axis=1)
-        tdist = ed[ar, tl]
+        # --- targeting: nearest enemy, edge to edge (blue rows look at red columns and vice versa)
+        tl = np.concatenate([edge[:nb, nb:].argmin(axis=1) + nb, edge[nb:, :nb].argmin(axis=1)])
+        tdist = edge[ar, tl]
         tg = idx[tl]
         self.target[idx] = tg
-        dir_t = d[ar, tl] / safe[ar, tl][:, None]
+        inv = 1.0 / safe[ar, tl]
+        dir_t = np.column_stack([dx[ar, tl] * inv, dy[ar, tl] * inv])
         self.facing[idx] = np.arctan2(dir_t[:, 1], dir_t[:, 0])
 
         rng_ = self.range[idx]
         ut = self.utype[idx]
-        cix, ciy = self.terrain.cells(P)
+        cix, ciy = self.terrain.cells(P, inside=True)
         ground = self.terrain.grid[cix, ciy]
         spd = self.speed[idx] * SPEED_MULT[ground, ut] * dt
         in_range = tdist <= rng_
@@ -222,7 +234,7 @@ class Battle:
 
         # Around obstacles: if the straight line to the target is blocked,
         # follow the team's flow field towards the nearest reachable enemy.
-        if self.terrain.has_obstacles:
+        if self._obstacles:
             walking = engage & ~in_range
             if walking.any():
                 wi = np.flatnonzero(walking)
@@ -246,19 +258,19 @@ class Battle:
             move[home] = to_a / np.maximum(la, 1e-9)[:, None] * np.minimum(spd[home], la)[:, None]
 
         # --- separation: overlapping bodies push apart, heavier ones push harder
-        overlap = np.maximum(-edge, 0.0)
-        overlap[ar, ar] = 0.0
-        # Visit each unit's neighbours own team first, then enemies, so both
-        # teams add their pushes in the same order (exact mirror symmetry).
-        nb = int((T == BLUE).sum())
-        cols = np.where((T == BLUE)[:, None], ar[None, :], (ar[None, :] + nb) % max(m, 1))
-        pi, pk = np.nonzero(overlap[ar[:, None], cols])
+        edge[ar, ar] = np.inf  # a unit doesn't overlap itself
+        pi, pj = np.nonzero(edge < 0.0)
         push = np.zeros((m, 2))
         if len(pi):
-            pj = cols[pi, pk]
+            # Add each unit's pushes own team first, then enemies, so both teams
+            # add the same numbers in the same order (exact mirror symmetry).
+            enemy_pair = T[pi] != T[pj]
+            if enemy_pair.any() and not enemy_pair.all():
+                order = np.argsort(enemy_pair, kind="stable")
+                pi, pj = pi[order], pj[order]
             M = self.mass[idx]
-            w = overlap[pi, pj] * M[pj] / (M[pi] + M[pj])
-            u = d[pi, pj] / safe[pi, pj][:, None]
+            w = -edge[pi, pj] * M[pj] / (M[pi] + M[pj])
+            u = np.column_stack([dx[pi, pj], dy[pi, pj]]) / safe[pi, pj][:, None]
             # Units on exactly the same spot have no direction to separate along.
             # Teammates split vertically (lower index downwards); enemies each
             # step back towards their own side. Both rules survive mirroring.
@@ -278,20 +290,21 @@ class Battle:
             if too_far.any():
                 hp_idx = np.flatnonzero(hold)[too_far]
                 newP[hp_idx] = anchor[hold][too_far] + off[too_far] / lo[too_far, None] * c.hold_leash
-        if self.terrain.has_obstacles:
+        alive_lo, alive_hi = self._clamp_lo[idx], self._clamp_hi[idx]
+        np.minimum(np.maximum(newP, alive_lo), alive_hi, out=newP)  # stay in the arena
+        if self._obstacles:
             # Don't walk into rivers or rocks: slide along them if possible.
-            bad = self.terrain.blocked(newP) & ~IMPASSABLE[ground]
+            bad = self.terrain.blocked(newP, inside=True) & ~IMPASSABLE[ground]
             if bad.any():
                 b = np.flatnonzero(bad)
                 for keep_x, keep_y in ((False, True), (True, False), (True, True)):
                     cand = np.column_stack([(P if keep_x else newP)[b, 0], (P if keep_y else newP)[b, 1]])
-                    ok = ~self.terrain.blocked(cand)
+                    ok = ~self.terrain.blocked(cand, inside=True)
                     newP[b[ok]] = cand[ok]
                     b = b[~ok]
                     if not len(b):
                         break
         self.cpos[idx] = newP
-        self._clamp_to_arena()
         moved = float(np.abs(self.cpos[idx] - P).max()) if m else 0.0
 
         # --- attacks
@@ -319,7 +332,7 @@ class Battle:
             stride = self.p_speed * dt
             live = self.alive[self.p_target]
             hit = live & (pd <= stride + self.radius[self.p_target])
-            landed = self.p_damage[hit] * RANGED_TAKEN_MULT[self.terrain.at(self.cpos[self.p_target[hit]])]
+            landed = self.p_damage[hit] * RANGED_TAKEN_MULT[self.terrain.grid[self.terrain.cells(self.cpos[self.p_target[hit]], inside=True)]]
             np.add.at(incoming, self.p_target[hit], landed)
             np.add.at(self.damage_dealt, self.p_team[hit], landed)
             keep = live & ~hit
@@ -331,7 +344,9 @@ class Battle:
 
         # --- resolve damage simultaneously
         self.hp -= incoming
-        self.alive &= self.hp > 0.0
+        if incoming.any():
+            self.alive &= self.hp > 0.0
+            self._alive_n = [int(self.alive[: self.n_blue].sum()), int(self.alive[self.n_blue:].sum())]
         self.tick += 1
 
         # --- stalemate breaker: e.g. both armies on HOLD, out of each other's reach
@@ -359,8 +374,4 @@ class Battle:
         return cached[1]
 
     def _clamp_to_arena(self) -> None:
-        c = self.config
-        r = self.radius[:, None]
-        lo = np.array([-self.half_w, 0.0])[None, :] + r
-        hi = np.array([self.half_w, c.height])[None, :] - r
-        np.clip(self.cpos, lo, hi, out=self.cpos)
+        np.minimum(np.maximum(self.cpos, self._clamp_lo), self._clamp_hi, out=self.cpos)

@@ -41,3 +41,18 @@ def test_terrain_through_the_bridge():
     s.start(s.preset("balanced", 0), s.preset("horde", 1), json.dumps(rows))
     s.step(50)
     assert not s.battle.terrain.is_plain
+
+
+def test_run_chunk_packs_every_tick():
+    s = Session()
+    s.start(s.preset("balanced", 0), s.preset("skirmishers", 1))
+    n = s.battle.n
+    data = s.run_chunk(60)
+    ticks, k = [], 0
+    while k < len(data):
+        ticks.append(int(data[k]))
+        p = int(data[k + 1])
+        k += 2 + n * 9 + p * 3
+    assert k == len(data) and ticks == list(range(2, 61, 2)) and s.battle.tick == 60
+    assert set(json.loads(s.presets())) == set(json.loads(s.info())["presets"])
+    assert "river crossing" in json.loads(s.maps())

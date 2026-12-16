@@ -101,31 +101,35 @@ class Terrain:
 
     # ------------------------------------------------------------ cell lookup
 
-    def cells(self, cpos: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def cells(self, cpos: np.ndarray, inside: bool = False) -> tuple[np.ndarray, np.ndarray]:
         """Cell indices of centre-relative positions (x measured from the arena centre).
 
         x is floored symmetrically, so a position and its mirror image always
         land in mirrored cells (the cell boundary belongs to the outer cell).
+        Pass inside=True when every position is known to be within the arena
+        (bodies are clamped to it), which skips the clipping.
         """
         half = self.width // 2
         x = cpos[..., 0]
-        ax = np.floor(np.abs(x)).astype(np.int64)
+        ax = np.abs(x).astype(np.int64)  # truncation of |x| = floor
         ix = np.where(np.signbit(x), half - 1 - ax, half + ax)
-        ix = np.minimum(np.maximum(ix, 0), self.width - 1)
-        iy = np.minimum(np.maximum(cpos[..., 1].astype(np.int64), 0), self.height - 1)  # y >= 0: truncation = floor
+        iy = cpos[..., 1].astype(np.int64)  # y >= 0: truncation = floor
+        if not inside:  # positions might be outside the arena: clip to the edge cells
+            ix = np.minimum(np.maximum(ix, 0), self.width - 1)
+            iy = np.minimum(np.maximum(iy, 0), self.height - 1)
         return ix, iy
 
     def at(self, cpos: np.ndarray) -> np.ndarray:
         ix, iy = self.cells(cpos)
         return self.grid[ix, iy]
 
-    def blocked(self, cpos: np.ndarray) -> np.ndarray:
+    def blocked(self, cpos: np.ndarray, inside: bool = False) -> np.ndarray:
         if not hasattr(self, "_impassable") or self._impassable.shape != self.grid.shape:
             self._impassable = IMPASSABLE[self.grid]
-        ix, iy = self.cells(cpos)
+        ix, iy = self.cells(cpos, inside)
         return self._impassable[ix, iy]
 
-    def line_blocked(self, a: np.ndarray, b: np.ndarray, step: float = 0.4) -> np.ndarray:
+    def line_blocked(self, a: np.ndarray, b: np.ndarray, step: float = 0.5) -> np.ndarray:
         """For each pair of rows a[i] → b[i], does the segment cross an impassable cell?"""
         if not len(a):
             return np.zeros(0, dtype=bool)
@@ -133,7 +137,7 @@ class Terrain:
         k = int(np.ceil(length.max() / step)) + 1
         t = np.linspace(0.0, 1.0, k + 1)[None, :, None]
         pts = a[:, None, :] + (b - a)[:, None, :] * t
-        return self.blocked(pts).any(axis=1)
+        return self.blocked(pts, inside=True).any(axis=1)  # segments between bodies stay in the arena
 
     # ------------------------------------------------------------- flow field
 
@@ -181,36 +185,39 @@ class Terrain:
         fractions, so the result is exact (and mirror-symmetric).
         """
         w, h = self.grid.shape
-        D = np.full(w * h + 1, np.inf)
-        D[:-1][(sources & ~IMPASSABLE[self.grid]).ravel()] = 0.0
+        batch = sources.ndim == 3  # several fields at once: sources is (k, W, H)
+        src = sources.reshape(-1, w * h) & ~IMPASSABLE[self.grid].ravel()
+        D = np.full((len(src), w * h + 1), np.inf)
+        D[:, :-1][src] = 0.0
         families = self._lines()
         while True:
             before = D.copy()
             for L, P, Pr in families:
-                V = D[L]
-                V = np.minimum(V, np.minimum.accumulate(V - P, axis=1) + P)
-                Vr = V[:, ::-1]
-                V = np.minimum(Vr, np.minimum.accumulate(Vr - Pr, axis=1) + Pr)[:, ::-1]
+                V = D[:, L]
+                V = np.minimum(V, np.minimum.accumulate(V - P, axis=2) + P)
+                Vr = V[:, :, ::-1]
+                V = np.minimum(Vr, np.minimum.accumulate(Vr - Pr, axis=2) + Pr)[:, :, ::-1]
                 V[V >= _BIG] = np.inf  # paths through rivers or rocks don't count
-                D[L] = V
-                D[-1] = np.inf
+                D[:, L] = V
+                D[:, -1] = np.inf
             if np.array_equal(before, D):
-                return D[:-1].reshape(w, h)
+                out = D[:, :-1].reshape(-1, w, h)
+                return out if batch else out[0]
 
     def flow_directions(self, D: np.ndarray) -> np.ndarray:
-        """Unit direction downhill on distance field D for every cell, (W, H, 2); zero if stuck.
+        """Unit direction downhill on distance field D for every cell, (..., W, H, 2); zero if stuck.
 
         Each neighbour pulls in proportion to how much closer it is. Left and
         right pulls are summed separately and in the same order so the result
         is exactly mirror-symmetric.
         """
-        w, h = D.shape
-        Dp = np.full((w + 2, h + 2), np.inf)
-        Dp[1:-1, 1:-1] = D
+        w, h = D.shape[-2:]
+        Dp = np.full(D.shape[:-2] + (w + 2, h + 2), np.inf)
+        Dp[..., 1:-1, 1:-1] = D
         ok = np.isfinite(D)
 
         def gain(dx, dy):
-            nb = Dp[1 + dx:w + 1 + dx, 1 + dy:h + 1 + dy]
+            nb = Dp[..., 1 + dx:w + 1 + dx, 1 + dy:h + 1 + dy]
             fine = ok & np.isfinite(nb)
             g = np.maximum(np.where(fine, D - np.where(fine, nb, 0.0), 0.0), 0.0)
             return g * (np.sqrt(0.5) if dx and dy else 1.0)
@@ -261,10 +268,19 @@ def map_preset(name: str, width: int = 60, height: int = 40) -> Terrain:
         g[32:40, 0:12] = FOREST
         g[20:28, 28:40] = FOREST
         g[32:40, 28:40] = FOREST
+    elif name == "deep forest":
+        g[18:42, :] = FOREST  # a wood across the whole middle
+        g[18:42, 9:12] = PLAIN  # two paths through it
+        g[18:42, 28:31] = PLAIN
+        g[25:35, 16:24] = PLAIN  # a clearing in the centre
+        g[28:32, 19:21] = ROCKS  # with a rock outcrop
+        for x0, x1 in ((8, 18), (42, 52)):  # wooded corners in both deployment zones
+            g[x0:x1, 0:5] = FOREST
+            g[x0:x1, 35:40] = FOREST
     else:
         raise KeyError(f"unknown map {name!r}")
     assert t.is_symmetric()
     return t
 
 
-MAP_PRESETS = ["open field", "river crossing", "twin woods", "rocky pass", "forest river"]
+MAP_PRESETS = ["open field", "river crossing", "twin woods", "rocky pass", "forest river", "deep forest"]

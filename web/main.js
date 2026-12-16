@@ -1,12 +1,6 @@
 // Armies web client. The rules run in Python (Pyodide) from ../src/armiesgame;
 // this file handles deployment editing, rendering and the frame loop only.
 
-const SRC = "../src/armiesgame/";
-const PY_FILES = [
-  "__init__.py", "web_bridge.py",
-  "sim/__init__.py", "sim/battle.py", "sim/config.py",
-  "sim/deployment.py", "sim/formations.py", "sim/terrain.py", "sim/units.py",
-];
 // Terrain ids match sim/terrain.py: plain, forest, river, bridge, rocks.
 const TERRAIN_COLORS = ["#dfe4cc", "#7fa060", "#6fa3cf", "#b08a5a", "#9a958c"];
 const PLAIN = 0, RIVER = 2, BRIDGE = 3, ROCKS = 4;
@@ -15,7 +9,7 @@ const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const GLYPHS = ["M", "P", "S", "R"];
 const SNAP_COLS = 9; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold), hold seconds left (-1 = none/forever)
 const BASE_SPEED = 6;  // simulated seconds per real second at "1×"
-const STEP_BUDGET_MS = 25;  // max time per frame spent simulating; beyond it playback just runs slower
+const HEAD_START_S = 0.15; // real seconds of playback the worker computes before playback starts
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("field");
@@ -27,7 +21,8 @@ const S = {
   side: 0, unit: 0, order: "march", holdTime: null, tool: "place", brush: 1.5, budget: 60,
   phase: "loading",             // loading | deploy | battle | done
   paused: false, speed: 1, acc: 0, last: 0,
-  prev: null, cur: null, proj: null, status: null,
+  // Battle playback: the worker streams every tick; we replay them at the chosen speed.
+  worker: null, battleId: 0, frames: [], playT: 0, status: null, presets: null,
   view: { scale: 1, ox: 0, oy: 0, dpr: 1 },
   mouse: null, drag: 0, lastPaint: null, // drag: 0 none, 1 left, 2 right
   terrain: null,                // Uint8Array, cell (ix, iy) at ix * height + iy
@@ -36,52 +31,57 @@ const S = {
 
 // ---------------------------------------------------------------- startup
 
-async function boot() {
-  const t = [performance.now()];
-  // Fetch the game's Python files while Pyodide boots.
-  const sources = Promise.all(PY_FILES.map(async (f) => {
-    const res = await fetch(SRC + f);
-    if (!res.ok) throw new Error(`Could not fetch ${SRC + f}: ${res.status}`);
-    return [f, await res.text()];
-  }));
-  const py = await loadPyodide();
-  t.push(performance.now());
-  setStatus("Loading numpy…");
-  await py.loadPackage("numpy");
-  t.push(performance.now());
-  setStatus("Loading game rules…");
-  const root = "/home/pyodide/armiesgame";
-  py.FS.mkdirTree(root + "/sim");
-  for (const [f, text] of await sources) py.FS.writeFile(`${root}/${f}`, text);
-  py.runPython("import sys; sys.path.insert(0, '/home/pyodide')");
-  const bridge = py.pyimport("armiesgame.web_bridge");
-  t.push(performance.now());
-  S.py = py;
-  S.session = bridge.Session();
-  S.info = JSON.parse(S.session.info());
+function boot() {
+  return new Promise((resolve, reject) => {
+    const w = new Worker("sim-worker.js", { type: "module" });
+    S.worker = w;
+    w.onerror = (e) => reject(new Error(e.message || "worker failed to start"));
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === "ready") { onReady(m); resolve(); }
+      else if (m.type === "frames") onFrames(m);
+      else if (m.type === "random") S.pending.get(m.id)?.(m.units);
+      else if (m.type === "error") { console.error(m.message); setStatus("Error: " + m.message); reject(new Error(m.message)); }
+    };
+    w.postMessage({ type: "init" });
+  });
+}
+
+function onReady(m) {
+  S.info = m.info;
+  S.presets = m.presets;
+  S.mapRows = m.maps;
   layout();
   buildUnitList();
   buildStatsPanel();
   buildPresetList();
-  S.mapRows = Object.fromEntries(S.info.maps.map((m) => [m, JSON.parse(S.session.map(m))]));
   buildMapList();
   buildTerrainList();
   const savedMap = localStorage.getItem("armies.map");
-  try { setTerrainRows(savedMap ? JSON.parse(savedMap) : JSON.parse(S.session.map("open field"))); }
-  catch { setTerrainRows(JSON.parse(S.session.map("open field"))); }
+  try { setTerrainRows(savedMap ? JSON.parse(savedMap) : S.mapRows["open field"]); }
+  catch { setTerrainRows(S.mapRows["open field"]); }
   S.armies[0] = loadPreset("balanced", 0);
   S.armies[1] = loadPreset("shield wall", 1);
   for (const t of [0, 1]) S.armies[t] = S.armies[t].filter((u) => !blockedAt(u.x, u.y));
   enterDeploy();
-  const ms = (i) => Math.round(t[i + 1] - t[i]);
-  console.info(`[armies] ready ${Math.round(performance.now())} ms after navigation: ` +
-    `pyodide ${ms(0)} ms, numpy ${ms(1)} ms, game sources + import ${ms(2)} ms`);
+  console.info(`[armies] ready ${Math.round(performance.now())} ms after navigation: ${m.timing}`);
+}
+
+// Ask the worker for something and wait for the answer (only random armies need this).
+S.pending = new Map();
+let nextRequest = 1;
+function ask(msg) {
+  const id = nextRequest++;
+  return new Promise((resolve) => {
+    S.pending.set(id, (v) => { S.pending.delete(id); resolve(v); });
+    S.worker.postMessage({ ...msg, id });
+  });
 }
 
 function setStatus(text) { $("status").textContent = text; }
 
 function loadPreset(name, team) {
-  return JSON.parse(S.session.preset(name, team)).map(fromPy);
+  return S.presets[name][team].map(fromPy);
 }
 
 function fromPy(u) {
@@ -509,11 +509,12 @@ segment("speed-seg", "speed", (v) => { S.speed = +v; });
 
 $("brush").oninput = (e) => { S.brush = +e.target.value; };
 $("budget").oninput = (e) => { S.budget = Math.max(0, +e.target.value || 0); refreshPanel(); };
-$("random-army").onclick = () => {
+$("random-army").onclick = async () => {
   if (!editable()) return;
-  const seed = Math.floor(Math.random() * 1e9);
-  S.armies[S.side] = JSON.parse(S.session.random_army(S.budget || 60, S.side, seed)).map(fromPy)
-    .filter((u) => !blockedAt(u.x, u.y));
+  const side = S.side;
+  const units = await ask({ type: "random", budget: S.budget || 60, team: side, seed: Math.floor(Math.random() * 1e9) });
+  if (!editable()) return;
+  S.armies[side] = units.map(fromPy).filter((u) => !blockedAt(u.x, u.y));
   refreshPanel();
 };
 $("mirror").onclick = () => {
@@ -575,7 +576,10 @@ function refreshPanel() {
 
 function enterDeploy() {
   S.phase = "deploy";
-  S.cur = S.prev = S.proj = S.status = null;
+  if (S.battleId) S.worker.postMessage({ type: "stop" });
+  S.battleId = 0;
+  S.frames = [];
+  S.status = null;
   S.paused = false;
   $("pause").textContent = "Pause";
   $("banner").hidden = true;
@@ -589,12 +593,17 @@ function startBattle() {
   const toPy = (army) => JSON.stringify(army.map((u) => ({
     type: u.type, x: u.x, y: u.y, order: u.order, hold_time: u.order === "hold" ? u.holdTime : null,
   })));
-  S.session.start(toPy(S.armies[0]), toPy(S.armies[1]), JSON.stringify(terrainRows()));
-  S.cur = S.prev = readF32(S.session.snapshot());
-  S.proj = readF32(S.session.projectiles());
-  S.status = JSON.parse(S.session.status());
-  S.acc = 0;
+  S.battleId += 1;
+  S.frames = [];
+  S.playT = 0;
+  S.fi = 0;
+  S.started = false;
+  S.status = null;
   S.stallShown = false;
+  S.worker.postMessage({
+    type: "start", id: S.battleId,
+    blue: toPy(S.armies[0]), red: toPy(S.armies[1]), terrain: JSON.stringify(terrainRows()),
+  });
   S.phase = "battle";
   setStatus(`Battle`);
   refreshPanel();
@@ -611,12 +620,27 @@ function endBattle() {
   refreshPanel();
 }
 
-function readF32(proxy) {
-  const buf = proxy.getBuffer("f32");
-  const data = buf.data.slice();
-  buf.release();
-  proxy.destroy();
-  return data;
+// A chunk from the worker: records of [tick, projectile count, units × 9, projectiles × 3],
+// one every 2 ticks (and one at the end).
+function onFrames(m) {
+  if (m.id !== S.battleId) return; // a battle we already left
+  const d = m.data, n = m.status.units * SNAP_COLS;
+  let k = 0;
+  while (k < d.length) {
+    const tick = d[k], p = d[k + 1];
+    S.frames.push({ tick, snap: d.subarray(k + 2, k + 2 + n), proj: d.subarray(k + 2 + n, k + 2 + n + p * 3) });
+    k += 2 + n + p * 3;
+  }
+  S.status = m.status;
+}
+
+// The record at or before tick t (records are in tick order; playback only moves forward).
+function frameAt(t) {
+  const F = S.frames;
+  let i = Math.min(S.fi ?? 0, F.length - 1);
+  while (i + 1 < F.length && F[i + 1].tick <= t) i++;
+  S.fi = i;
+  return i;
 }
 
 // ---------------------------------------------------------------- editing
@@ -847,15 +871,18 @@ function draw() {
       ctx.arc(ox + S.mouse.x * s, oy + S.mouse.y * s, Math.max(S.brush, 0.6) * s, 0, Math.PI * 2);
       ctx.stroke();
     }
-  } else if (S.cur) {
-    const a = Math.min(S.acc / S.info.dt, 1);
-    const P = S.prev, C = S.cur, n = C.length / SNAP_COLS;
+  } else if (S.frames.length) {
+    const f = frameAt(S.playT), F0 = S.frames[f], F1 = S.frames[f + 1] ?? F0;
+    const a = F1 === F0 ? 0 : Math.min(Math.max((S.playT - F0.tick) / (F1.tick - F0.tick), 0), 1);
+    const C = F0.snap, P = F1.snap;
+    // interpolate from record f towards record f + 1
+    const n = C.length / SNAP_COLS;
     // dead first so the living are drawn on top
     for (const pass of [0, 1]) for (let i = 0; i < n; i++) {
       const k = i * SNAP_COLS;
       const alive = C[k + 5] > 0.5;
       if (alive !== (pass === 1)) continue;
-      const x = P[k] + (C[k] - P[k]) * a, y = P[k + 1] + (C[k + 1] - P[k + 1]) * a;
+      const x = C[k] + (P[k] - C[k]) * a, y = C[k + 1] + (P[k + 1] - C[k + 1]) * a;
       const type = C[k + 3], team = C[k + 4];
       const order = C[k + 7] > 0.5 ? "hold" : "march";
       let holdFrac = null;
@@ -865,7 +892,7 @@ function draw() {
       }
       drawBody(ctx, ox + x * s, oy + y * s, units[type].radius * s, type, team, C[k + 6], C[k + 2], order, !alive, holdFrac);
     }
-    const Q = S.proj;
+    const Q = S.frames[f].proj;
     for (let k = 0; k < Q.length; k += 3) {
       ctx.fillStyle = TEAM_DARK[Q[k + 2]];
       ctx.beginPath();
@@ -880,34 +907,30 @@ function draw() {
 function frame(t) {
   const dt = Math.min((t - (S.last || t)) / 1000, 0.1);
   S.last = t;
-  if (S.phase === "battle" && !S.paused) {
-    S.acc += dt * S.speed * BASE_SPEED;
-    const want = Math.min(Math.floor(S.acc / S.info.dt), 400);
-    if (want > 0) {
-      // Step in small chunks until caught up or out of time for this frame.
-      let n = 0;
-      const t0 = performance.now();
-      S.prev = S.cur;
-      while (n < want && performance.now() - t0 < STEP_BUDGET_MS) {
-        const k = Math.min(8, want - n);
-        S.session.step(k);
-        n += k;
-      }
-      S.acc = Math.min(S.acc - n * S.info.dt, S.info.dt); // drop time we could not simulate
-      S.cur = readF32(S.session.snapshot());
-      S.proj = readF32(S.session.projectiles());
-      S.status = JSON.parse(S.session.status());
-      const st = S.status;
-      $("clock").textContent = `${st.seconds.toFixed(1)} s · blue ${st.survivors[0]} · red ${st.survivors[1]}`;
-      const [v0, v1] = st.remaining_value, tot = Math.max(v0 + v1, 1);
-      $("str-0").style.width = `${(100 * v0) / tot}%`;
-      $("str-1").style.width = `${(100 * v1) / tot}%`;
-      if (st.stall_broken && !S.stallShown) {
-        S.stallShown = true;
-        setStatus(`Battle · stalemate: every unit on HOLD now marches`);
-      }
-      if (st.done) endBattle();
+  if (S.phase === "battle" && !S.started && S.frames.length) {
+    // Let the worker get a little ahead first, so fast playback never has to wait for it.
+    const ahead = S.frames[S.frames.length - 1].tick - S.frames[0].tick;
+    S.started = S.status.done || ahead * S.info.dt >= HEAD_START_S * S.speed * BASE_SPEED;
+  }
+  if (S.phase === "battle" && !S.paused && S.started) {
+    // Play back ticks the worker has already computed; if it falls behind, wait for it.
+    const last = S.frames[S.frames.length - 1].tick;
+    S.playT = Math.min(Math.max(S.playT, S.frames[0].tick) + (dt * S.speed * BASE_SPEED) / S.info.dt, last);
+    const f = frameAt(S.playT), snap = S.frames[f].snap;
+    const alive = [0, 0], value = [0, 0];
+    for (let k = 0; k < snap.length; k += SNAP_COLS) if (snap[k + 5] > 0.5) {
+      alive[snap[k + 4]] += 1;
+      value[snap[k + 4]] += S.info.units[snap[k + 3]].cost;
     }
+    $("clock").textContent = `${(S.playT * S.info.dt).toFixed(1)} s · blue ${alive[0]} · red ${alive[1]}`;
+    const tot = Math.max(value[0] + value[1], 1);
+    $("str-0").style.width = `${(100 * value[0]) / tot}%`;
+    $("str-1").style.width = `${(100 * value[1]) / tot}%`;
+    if (S.status.stall_tick && S.playT >= S.status.stall_tick && !S.stallShown) {
+      S.stallShown = true;
+      setStatus(`Battle · stalemate: every unit on HOLD now marches`);
+    }
+    if (S.status.done && S.playT >= last) endBattle();
   }
   draw();
   requestAnimationFrame(frame);

@@ -56,6 +56,39 @@ class Session:
         red = Deployment.from_units(json.loads(red_json))
         terrain = Terrain.from_rows(json.loads(terrain_json)) if terrain_json else None
         self.battle = Battle(blue, red, config=self.config, terrain=terrain)
+        self.stall_tick = None  # tick at which the stalemate breaker fired
+
+    def presets(self) -> str:
+        """Every preset army for both sides: {name: [blue units, red units]}."""
+        return json.dumps({name: [preset(name, t, self.config).to_units() for t in (0, 1)] for name in PRESETS})
+
+    def maps(self) -> str:
+        """Every preset map: {name: rows}."""
+        w, h = int(self.config.width), int(self.config.height)
+        return json.dumps({name: map_preset(name, w, h).to_rows() for name in MAP_PRESETS})
+
+    def run_chunk(self, k: int, every: int = 2) -> np.ndarray:
+        """Step up to k ticks (fewer if the battle ends) and pack what the page draws.
+
+        A record is kept every `every` ticks and at the end of the battle; the
+        page interpolates in between. Each record: the tick number, the number
+        of projectiles p, the unit snapshot (units × 9 floats, see
+        Battle.snapshot), then the projectiles (p × 3 floats). Returns one flat
+        float32 array.
+        """
+        b = self.battle
+        parts = []
+        for _ in range(int(k)):
+            if b.done:
+                break
+            was_broken = b.stall_broken
+            b.step()
+            if b.stall_broken and not was_broken:
+                self.stall_tick = b.tick
+            if b.tick % every == 0 or b.done:
+                proj = b.projectile_snapshot()
+                parts += [np.array([b.tick, len(proj)], dtype=np.float32), b.snapshot().ravel(), proj.ravel()]
+        return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
     def step(self, n: int = 1) -> None:
         for _ in range(int(n)):
@@ -73,6 +106,7 @@ class Session:
         return json.dumps({
             "tick": b.tick, "seconds": b.tick * self.config.dt, "done": b.done,
             "winner": r.winner, "survivors": r.survivors, "stall_broken": b.stall_broken,
+            "stall_tick": getattr(self, "stall_tick", None), "units": b.n,
             "initial_value": r.initial_value, "remaining_value": r.remaining_value,
         })
 
