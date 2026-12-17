@@ -82,10 +82,25 @@ Red armies in the scenarios follow the same rules on their side (columns 42–59
 
 ## 5. Scoring script (Kaggle metric notebook)
 
-- Python, no internet, **30-minute limit** (Kaggle's documented default for custom metrics). The simulator (the `armiesgame` wheel for Kaggle's Linux, with its Rust extension) is attached as a dataset.
-- For each scenario: parse and validate, run the battle, score, then sum over the public scenarios and over the private ones.
-- **Time guard:** the script tracks elapsed time.
-If it nears the limit, every scenario not yet scored gets 1000, so the script never crashes or times out.
+- `kaggle/metric.py` is the Kaggle custom metric: `score(solution,
+  submission, row_id_column_name)`. Kaggle calls it once for the public
+  scenarios and once for the private ones. It needs the `armiesgame`
+  package importable in the metric notebook (built from the competition's
+  version tag). **TODO:** check how a custom metric notebook gets a package
+  with a compiled extension (attached dataset or a wheel).
+- The scoring itself is in the package, `armiesgame.competition`, so
+  participants can score locally exactly as Kaggle does:
+  `uv run python -m armiesgame.competition scenarios.csv submission.csv`.
+- For each scenario: parse and validate (§4), run the battle, score (§2).
+  Battles run in parallel processes; the result doesn't depend on how many.
+- A submission with a duplicated `scenario_id`, or without the
+  `scenario_id` and `blue_army` columns, is rejected with a message.
+  Missing scenarios score 1000; extra rows are ignored; an empty cell is the
+  empty army.
+- **Time guard:** each of the two calls stops after 12 minutes, and every
+  scenario not yet scored then gets 1000, so the metric never crashes or
+  times out (Kaggle's limit is 30 minutes in all). A full submission
+  normally takes a few seconds per call.
 
 ### Scoring time (measured on the dev machine, one process)
 The simulator is Rust, float32. With Red armies of 40–120 points on the 11 maps:
