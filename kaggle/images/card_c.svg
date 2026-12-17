@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 60 30">
+<rect x="0" y="0" width="60" height="30" fill="#e3e8f2" rx="0.0"/>
+<polygon points="34,0 60,0 60,30 26,30" fill="#f4e2dd"/>
+<polygon points="33.4,0 34.6,0 26.6,30 25.4,30" fill="#6fa3cf"/>
+<line x1="11.600" y1="6.000" x2="14.600" y2="6.000" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="11.120" y="5.120" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="11.600" y1="8.600" x2="14.600" y2="8.600" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="11.120" y="7.720" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="11.600" y1="11.200" x2="14.600" y2="11.200" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="11.120" y="10.320" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="11.600" y1="13.800" x2="14.600" y2="13.800" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="11.120" y="12.920" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="11.600" y1="16.400" x2="14.600" y2="16.400" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="11.120" y="15.520" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="14.200" y1="6.000" x2="17.200" y2="6.000" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="13.720" y="5.120" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="14.200" y1="8.600" x2="17.200" y2="8.600" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="13.720" y="7.720" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="14.200" y1="11.200" x2="17.200" y2="11.200" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="13.720" y="10.320" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="14.200" y1="13.800" x2="17.200" y2="13.800" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="13.720" y="12.920" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<line x1="14.200" y1="16.400" x2="17.200" y2="16.400" stroke="#5a4630" stroke-width="0.180" stroke-linecap="round"/><rect x="13.720" y="15.520" width="1.760" height="1.760" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.140"/>
+<polygon points="6.500,7.300 5.000,8.166 5.000,6.434" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.112"/>
+<polygon points="6.500,9.900 5.000,10.766 5.000,9.034" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.112"/>
+<polygon points="6.500,12.500 5.000,13.366 5.000,11.634" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.112"/>
+<polygon points="6.500,15.100 5.000,15.966 5.000,14.234" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.112"/>
+<ellipse cx="18.500" cy="23.500" rx="1.380" ry="0.936" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.168"/>
+<ellipse cx="21.600" cy="23.500" rx="1.380" ry="0.936" fill="#2f5fb8" stroke="#1c3a73" stroke-width="0.168"/>
+<circle cx="48.500" cy="6.000" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="48.500" cy="8.100" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="48.500" cy="10.200" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="48.500" cy="12.300" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="48.500" cy="14.400" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="46.400" cy="6.000" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="46.400" cy="8.100" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="46.400" cy="10.200" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="46.400" cy="12.300" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="46.400" cy="14.400" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="44.300" cy="6.000" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="44.300" cy="8.100" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="44.300" cy="10.200" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="44.300" cy="12.300" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<circle cx="44.300" cy="14.400" r="0.800" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<ellipse cx="54.500" cy="7.500" rx="1.380" ry="0.936" fill="#c2412f" stroke="#7a2519" stroke-width="0.168"/>
+<ellipse cx="54.500" cy="10.200" rx="1.380" ry="0.936" fill="#c2412f" stroke="#7a2519" stroke-width="0.168"/>
+<ellipse cx="54.500" cy="12.900" rx="1.380" ry="0.936" fill="#c2412f" stroke="#7a2519" stroke-width="0.168"/>
+<ellipse cx="54.500" cy="15.600" rx="1.380" ry="0.936" fill="#c2412f" stroke="#7a2519" stroke-width="0.168"/>
+<polygon points="40.000,23.500 41.500,24.366 41.500,22.634" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<polygon points="37.400,23.500 38.900,24.366 38.900,22.634" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<polygon points="34.800,23.500 36.300,24.366 36.300,22.634" fill="#c2412f" stroke="#7a2519" stroke-width="0.112"/>
+<path d="M6,9 Q25.5,5.0 45,11" fill="none" stroke="#2f5fb8" stroke-width="0.12" stroke-dasharray="0.25 0.35" opacity="0.45"/><circle cx="27.450" cy="7.625" r="0.17" fill="#1c3a73"/>
+<rect x="17.8" y="11" width="24.4" height="8.6" rx="1" fill="#2b2a27" opacity="0.92"/>
+<text x="30" y="16.0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="2.6" font-weight="800" text-anchor="middle" fill="#fbfaf6" letter-spacing="0.25">ARMIESGAME</text>
+<text x="30" y="18.4" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="1.1" font-weight="400" text-anchor="middle" fill="#d8d2c4" >the cheapest army that still wins</text>
+</svg>
