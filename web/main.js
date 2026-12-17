@@ -1,12 +1,9 @@
 // Armies web client. The rules run in sim-worker.js (the Rust simulation
 // compiled to WebAssembly); this file handles deployment editing, rendering
-// and the frame loop only.
+// and the frame loop only. Unit drawing and colours are in shared.js.
 
 // Terrain ids match sim/terrain.py: plain, forest, river, bridge, rocks.
-const TERRAIN_COLORS = ["#dfe4cc", "#7fa060", "#6fa3cf", "#b08a5a", "#9a958c"];
 const PLAIN = 0, RIVER = 2, BRIDGE = 3, ROCKS = 4;
-const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
-const TEAM_DARK = ["#1c3a73", "#7a2519"];
 const SNAP_COLS = 9; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold), hold seconds left (-1 = none/forever)
 const BASE_SPEED = 6;  // simulated seconds per real second at "1×"
 const HEAD_START_S = 0.15; // real seconds of playback the worker computes before playback starts
@@ -53,7 +50,6 @@ function onReady(m) {
   S.mapRows = m.maps;
   layout();
   buildUnitList();
-  buildStatsPanel();
   buildPresetList();
   buildMapList();
   buildTerrainList();
@@ -111,7 +107,6 @@ function buildUnitList() {
 function selectUnit(i) {
   S.unit = i;
   [...$("unit-list").children].forEach((b, j) => b.classList.toggle("on", j === i));
-  document.querySelectorAll("#stats [data-col]").forEach((c) => c.classList.toggle("sel", +c.dataset.col === i));
 }
 
 // ---------------------------------------------------------------- terrain
@@ -171,14 +166,7 @@ function selectPaint(i) {
 }
 
 function terrainHelp(i) {
-  const t = S.info.terrains[i], U = S.info.units;
-  if (t.impassable) return `${t.name}: impassable; projectiles fly over it`;
-  const fx = [];
-  if (t.speed.some((v) => v !== 1)) fx.push("speed " + U.map((u, k) => `${u.name} ×${t.speed[k]}`).join(", "));
-  if (t.ranged_taken !== 1) fx.push(`projectile damage taken ×${t.ranged_taken}`);
-  const dealt = U.map((u, k) => [u.name, t.dealt[k]]).filter(([, v]) => v !== 1);
-  if (dealt.length) fx.push("damage dealt " + dealt.map(([n, v]) => `${n} ×${v}`).join(", "));
-  return `${t.name}: ${fx.length ? fx.join("; ") : "no effect"}`;
+  return terrainHelpFor(S.info, i);
 }
 
 function paintTerrain(p, kind) {
@@ -249,159 +237,6 @@ function renderTerrain() {
     }
   }
   return cv;
-}
-
-// ------------------------------------------------------------ stats panel
-
-function unitIcon(type, size = 44) {
-  const cv = document.createElement("canvas");
-  cv.width = cv.height = size;
-  drawBody(cv.getContext("2d"), size / 2, size / 2, size * 0.38, type, 0, 0, 1, "march", false);
-  return cv;
-}
-
-function buildStatsPanel() {
-  const U = S.info.units, B = S.info.bonus;
-  const fmt = (v, d = 1) => (Number.isInteger(v) ? String(v) : v.toFixed(d));
-  const name = (i) => U[i].name[0].toUpperCase() + U[i].name.slice(1);
-  const dps = (u) => u.damage / u.interval;
-  const strong = (i) => B[i].map((m, j) => (m > 1 ? `${name(j)} ×${m}` : null)).filter(Boolean).join(", ") || "—";
-  const weak = (i) => B.map((row, j) => (row[i] > 1 ? `${name(j)} ×${row[i]}` : null)).filter(Boolean).join(", ") || "—";
-
-  // [label, value(u, i), format, higher is better? (true / false / null = no highlight)]
-  const rows = [
-    ["Basics"],
-    ["Cost", (u) => u.cost, (v) => v, null],
-    ["Kind", (u) => (u.ranged ? "ranged" : "melee"), (v) => v, null],
-    ["Combat"],
-    ["HP", (u) => u.hp, fmt, true],
-    ["Damage", (u) => u.damage, fmt, true],
-    ["Attack every", (u) => u.interval, (v) => `${fmt(v)} s`, false],
-    ["DPS", dps, (v) => fmt(v, 2), true],
-    ["Range", (u) => u.range, fmt, true],
-    ["Projectile speed", (u) => u.projectile_speed || null, (v) => (v ? fmt(v) : "—"), null],
-    ["Movement"],
-    ["Speed", (u) => u.speed, fmt, true],
-    ["Body radius", (u) => u.radius, (v) => fmt(v, 2), null],
-    ["Value per cost point"],
-    ["HP / cost", (u) => u.hp / u.cost, (v) => fmt(v, 1), true],
-    ["DPS / cost", (u) => dps(u) / u.cost, (v) => fmt(v, 2), true],
-    ["Counters"],
-    ["Strong vs", (u, i) => strong(i), (v) => v, null, "text"],
-    ["Weak vs", (u, i) => weak(i), (v) => v, null, "text"],
-  ];
-
-  const table = $("stats-table");
-  table.innerHTML = "";
-  const head = table.createTHead().insertRow();
-  head.append(document.createElement("th"));
-  U.forEach((u, i) => {
-    const th = document.createElement("th");
-    th.dataset.col = i;
-    th.title = `Select ${u.name}`;
-    th.append(unitIcon(i), u.name);
-    th.onclick = () => selectUnit(i);
-    head.append(th);
-  });
-  const body = table.createTBody();
-  for (const [label, get, show, higher, cls] of rows) {
-    const tr = body.insertRow();
-    if (!get) {
-      tr.className = "group";
-      const td = tr.insertCell();
-      td.colSpan = U.length + 1;
-      td.textContent = label;
-      continue;
-    }
-    tr.insertCell().textContent = label;
-    const vals = U.map((u, i) => get(u, i));
-    const nums = vals.filter((v) => typeof v === "number");
-    const best = higher === null || nums.length < 2 ? null : higher ? Math.max(...nums) : Math.min(...nums);
-    vals.forEach((v, i) => {
-      const td = tr.insertCell();
-      td.dataset.col = i;
-      td.textContent = show(v);
-      if (cls) td.className = cls;
-      if (best !== null && v === best) td.classList.add("best");
-    });
-  }
-
-  const bt = $("bonus-table");
-  bt.innerHTML = "";
-  const bh = bt.createTHead().insertRow();
-  const corner = document.createElement("th");
-  corner.textContent = "hits →";
-  bh.append(corner);
-  U.forEach((u, j) => { const th = document.createElement("th"); th.append(unitIcon(j)); th.title = u.name; bh.append(th); });
-  const bb = bt.createTBody();
-  U.forEach((u, i) => {
-    const tr = bb.insertRow();
-    tr.insertCell().textContent = name(i);
-    B[i].forEach((m) => {
-      const td = tr.insertCell();
-      td.textContent = `×${m}`;
-      if (m > 1) td.className = "up";
-    });
-  });
-
-  const tt = $("terrain-table");
-  tt.innerHTML = "";
-  const thr = tt.insertRow();
-  thr.insertCell().textContent = "";
-  U.forEach((u, i) => { const th = document.createElement("th"); th.dataset.col = i; th.append(unitIcon(i, 26)); th.title = u.name; thr.append(th); });
-  S.info.terrains.forEach((t, k) => {
-    const tr = tt.insertRow();
-    const name = tr.insertCell();
-    name.className = "name";
-    name.innerHTML = `<span class="swatch" style="background:${TERRAIN_COLORS[k]}"></span>${t.name}`;
-    name.title = terrainHelp(k);
-    if (t.impassable) {
-      const td = tr.insertCell(); td.colSpan = U.length; td.className = "fx"; td.textContent = "impassable";
-      return;
-    }
-    U.forEach((u, i) => {
-      const td = tr.insertCell();
-      td.dataset.col = i;
-      td.textContent = "×" + t.speed[i];
-      if (t.speed[i] < 1) td.className = "slow";
-      const extra = [];
-      if (t.dealt[i] !== 1) extra.push(`deals ×${t.dealt[i]}`);
-      if (t.ranged_taken !== 1) extra.push(`takes ×${t.ranged_taken} from projectiles`);
-      td.title = `${u.name} on ${t.name}: speed ×${t.speed[i]}` + (extra.length ? "; " + extra.join("; ") : "");
-      if (t.dealt[i] !== 1) td.textContent += ` · dmg ×${t.dealt[i]}`;
-    });
-  });
-  const cover = S.info.terrains.filter((t) => t.ranged_taken !== 1).map((t) => `${t.name} (×${t.ranged_taken})`);
-  if (cover.length) {
-    const tr = tt.insertRow(); const td = tr.insertCell(); td.colSpan = U.length + 1; td.className = "fx";
-    td.textContent = `Cover: projectile damage taken in ${cover.join(", ")}.`;
-  }
-
-  const c = S.info;
-  $("rules").innerHTML = [
-    `Arena ${c.width} × ${c.height}; each side deploys in a ${c.deploy_depth}-deep strip.`,
-    `<b>March</b>: go for the nearest enemy and attack once in range.`,
-    `<b>Hold</b>: stay at the post; step out up to ${c.hold_leash} to fight enemies that come close. Timed holds then march.`,
-    `If nothing moves and no damage is dealt for ${c.stall_seconds} s, every holding unit marches.`,
-    `Battle ends when a side is wiped out; after ${(c.max_ticks * c.dt).toFixed(0)} s it is a draw.`,
-    `Rivers and rocks block movement: units walk around them (over bridges) when the straight way is blocked. Projectiles fly over.`,
-    `Forest slows units (riders most), gives cover from projectiles and blunts pikemen and riders fighting from it.`,
-    `No randomness: the same deployments and map always give the same battle. Every unit can strike as soon as an enemy is in range.`,
-  ].map((t) => `<li>${t}</li>`).join("");
-  selectUnit(S.unit);
-}
-
-$("stats-toggle").onclick = () => {
-  const panel = $("stats");
-  panel.hidden = !panel.hidden;
-  $("stats-toggle").setAttribute("aria-expanded", String(!panel.hidden));
-  localStorage.setItem("armies.statsOpen", panel.hidden ? "0" : "1");
-};
-// Remember the user's choice; by default only open it when there is room for it.
-const statsPref = localStorage.getItem("armies.statsOpen");
-if (statsPref === "0" || (statsPref === null && window.innerWidth < 1200)) {
-  $("stats").hidden = true;
-  $("stats-toggle").setAttribute("aria-expanded", "false");
 }
 
 function segment(id, attr, onPick) {
@@ -740,81 +575,6 @@ function layout() {
   S.terrainDirty = true;
 }
 new ResizeObserver(layout).observe(canvas);
-
-// The outline of a unit, by type: militia circle, pikeman square, slinger
-// triangle and rider oval (both pointing where the unit faces). Sizes keep
-// roughly the same area as a circle of radius r.
-function bodyPath(c, x, y, r, type, fx, fy) {
-  c.beginPath();
-  if (type === 1) { // pikeman: square
-    const h = r * 0.88;
-    c.rect(x - h, y - h, 2 * h, 2 * h);
-  } else if (type === 2) { // slinger: triangle
-    const R = r * 1.25;
-    for (let k = 0; k < 3; k++) {
-      const a = Math.atan2(fy, fx) + (k * 2 * Math.PI) / 3;
-      const px = x + Math.cos(a) * R, py = y + Math.sin(a) * R;
-      if (k === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-  } else if (type === 3) { // rider: oval, long along the facing
-    c.ellipse(x, y, r * 1.15, r * 0.78, Math.atan2(fy, fx), 0, Math.PI * 2);
-  } else { // militia: circle
-    c.arc(x, y, r, 0, Math.PI * 2);
-  }
-}
-
-// holdFrac: for a timed HOLD, the share of hold time left (1 during deployment); null otherwise.
-function drawBody(c, x, y, r, type, team, facing, hp, order, dead, holdFrac = null) {
-  if (dead) {
-    c.strokeStyle = "rgba(60,50,40,0.25)";
-    c.lineWidth = Math.max(1, r * 0.25);
-    c.beginPath();
-    c.moveTo(x - r * 0.6, y - r * 0.6); c.lineTo(x + r * 0.6, y + r * 0.6);
-    c.moveTo(x + r * 0.6, y - r * 0.6); c.lineTo(x - r * 0.6, y + r * 0.6);
-    c.stroke();
-    return;
-  }
-  const fx = Math.cos(facing), fy = Math.sin(facing);
-  if (type === 1) { // pikeman: the pike sticks out in front
-    c.strokeStyle = "#5a4630";
-    c.lineWidth = Math.max(1.5, r * 0.18);
-    c.beginPath();
-    c.moveTo(x - fx * r * 0.4, y - fy * r * 0.4);
-    c.lineTo(x + fx * r * 2.6, y + fy * r * 2.6);
-    c.stroke();
-  }
-  c.fillStyle = TEAM_COLORS[team];
-  c.strokeStyle = TEAM_DARK[team];
-  const timed = order === "hold" && holdFrac !== null;
-  c.lineWidth = Math.max(1, r * (order === "hold" && !timed ? 0.32 : 0.14));
-  bodyPath(c, x, y, r, type, fx, fy);
-  c.fill();
-  c.stroke();
-  if (timed && holdFrac > 0) { // timed hold: dashed ring around the body that runs down like a clock
-    c.lineWidth = Math.max(1.5, r * 0.24);
-    c.setLineDash([Math.max(2, r * 0.45), Math.max(1.5, r * 0.3)]);
-    c.beginPath();
-    c.arc(x, y, r * 1.45, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(holdFrac, 1));
-    c.stroke();
-    c.setLineDash([]);
-  }
-  if (order === "march" && r >= 4) { // small chevron pointing where the unit faces
-    const tx = x + fx * r * 1.6, ty = y + fy * r * 1.6;
-    c.fillStyle = TEAM_DARK[team];
-    c.beginPath();
-    c.moveTo(tx + fx * r * 0.35, ty + fy * r * 0.35);
-    c.lineTo(tx - fy * r * 0.3, ty + fx * r * 0.3);
-    c.lineTo(tx + fy * r * 0.3, ty - fx * r * 0.3);
-    c.fill();
-  }
-  if (hp < 0.999) {
-    const w = r * 2, h = Math.max(2, r * 0.25), bx = x - r, by = y - r - h * 2.2;
-    c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(bx, by, w, h);
-    c.fillStyle = hp > 0.5 ? "#5da24a" : hp > 0.25 ? "#d9a62e" : "#c9452f";
-    c.fillRect(bx, by, w * Math.max(hp, 0), h);
-  }
-}
 
 function drawField() {
   const { scale: s, ox, oy } = S.view;

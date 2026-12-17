@@ -22,6 +22,7 @@ src/armiesgame/
   tools/   runner.py (parallel batches), bench.py, balance.py, webdata.py
   web_bridge.py   JSON API used to write web/data.json
 web/       index.html, main.js (editor, playback, drawing), style.css,
+           shared.js (unit drawing), stats.html + stats.js (unit stats page),
            sim-worker.js (runs the WebAssembly simulation in a Web Worker),
            pkg/ (built WebAssembly), data.json (rules, presets, maps)
 tests/
@@ -112,9 +113,10 @@ The page is ready about 0.15 s after loading (the console logs
   side gets better ground. Preset maps load with one click on their thumbnail;
   *Mirror map* and *Clear map*. The map is saved in the browser. Hover a
   terrain cell to see its effects.
-- **Unit stats** (header button) opens a side panel: every stat per unit,
-  DPS and value per cost point (best in bold), the counter and terrain
-  tables, and the rules. Click a column to select that unit.
+- **Unit stats** (header link) opens its own page (`web/stats.html`, in a new
+  tab so the battle in progress stays put): every stat per unit, DPS and
+  value per cost point (best in bold), the counter and terrain tables, and
+  the rules, all read from `web/data.json`.
 - Space: fight / pause / back to deployment. Speed ½× to 16× (1× = 6 simulated
   seconds per real second). A bar above the field shows each side's remaining
   army value during the battle.

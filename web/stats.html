@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Armies · Unit stats</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page">
+  <header>
+    <h1>Armies</h1>
+    <span id="status">Unit stats</span>
+    <a class="header-link" href="index.html">← Back to the game</a>
+  </header>
+
+  <main id="stats" aria-label="Unit statistics">
+    <section class="wide">
+      <h2>Units</h2>
+      <table id="stats-table"></table>
+      <p class="note">DPS = damage ÷ attack interval. Range is measured edge to edge.
+        Bold marks the best value in a row.</p>
+    </section>
+    <section>
+      <h2>Counters</h2>
+      <table id="bonus-table"></table>
+      <p class="note">Damage multiplier when the row unit hits the column unit.</p>
+    </section>
+    <section>
+      <h2>Terrain</h2>
+      <table id="terrain-table"></table>
+      <p class="note">Speed multiplier for each unit type. River and rocks can't be crossed,
+        but projectiles fly over them. Hover a terrain name for all its effects.</p>
+    </section>
+    <section class="wide">
+      <h2>Rules</h2>
+      <ul id="rules"></ul>
+    </section>
+  </main>
+
+  <script src="shared.js"></script>
+  <script src="stats.js"></script>
+</body>
+</html>

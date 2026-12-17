@@ -11,7 +11,7 @@
   <header>
     <h1>Armies</h1>
     <span id="status">Loading…</span>
-    <button id="stats-toggle" aria-expanded="true" aria-controls="stats">Unit stats</button>
+    <a id="stats-link" class="header-link" href="stats.html" target="_blank" rel="noopener">Unit stats ↗</a>
   </header>
 
   <main>
@@ -128,31 +128,9 @@
       </div>
     </div>
 
-    <aside id="stats" aria-label="Unit statistics">
-      <section>
-        <h2>Units</h2>
-        <table id="stats-table"></table>
-        <p class="note">DPS = damage ÷ attack interval. Range is measured edge to edge.
-          Click a column to select that unit.</p>
-      </section>
-      <section>
-        <h2>Counters</h2>
-        <table id="bonus-table"></table>
-        <p class="note">Damage multiplier when the row unit hits the column unit.</p>
-      </section>
-      <section>
-        <h2>Terrain</h2>
-        <table id="terrain-table"></table>
-        <p class="note">Speed multiplier for each unit type. River and rocks can't be crossed,
-          but projectiles fly over them.</p>
-      </section>
-      <section>
-        <h2>Rules</h2>
-        <ul id="rules"></ul>
-      </section>
-    </aside>
   </main>
 
+  <script src="shared.js"></script>
   <script src="main.js"></script>
 </body>
 </html>
