@@ -165,7 +165,7 @@ Units that break a rule are moved to the nearest free valid cell, or dropped.
 Each baseline is a full `submission.csv`, scored by the real scorer. The scores go into a table here, to calibrate the leaderboard.
 
 1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). `sample_submission.csv` (one marching militia, `M:0:20:M`, which loses everywhere) scores the same.
-2. **Mirror Red + 1:** Red's army mirrored onto Blue's side (cell x → 59 − x), same types and orders, plus one militia in the free valid cell away from the mirrored army's front centre. Usually a win at Red's price + 1; a few edge cases (deadlocks, chaotic battles) are expected and accepted.
+2. **Mirror Red:** Red's army mirrored onto Blue's side (cell x → 59 − x), same types and orders. Battles are symmetric, so this is almost always a draw: Red's price + 100.
 3. **Cheapest single-type army, by binary search,** one baseline per type: only militia (3), only pikemen (4), only riders (5), only slingers (6).
    - Layout for N units of the type: a compact block centred vertically on y = 20, front column at Blue's zone edge, filled front to back and centre outwards, one unit per cell, skipping river and rock cells, all on MARCH.
 The block is about twice as tall as deep, so it fits in the zone.
