@@ -84,10 +84,12 @@ Red armies in the scenarios follow the same rules on their side (columns 42–59
 
 - `kaggle/metric.py` is the Kaggle custom metric: `score(solution,
   submission, row_id_column_name)`. Kaggle calls it once for the public
-  scenarios and once for the private ones. It needs the `armiesgame`
-  package importable in the metric notebook (built from the competition's
-  version tag). **TODO:** check how a custom metric notebook gets a package
-  with a compiled extension (attached dataset or a wheel).
+  scenarios and once for the private ones. The metric notebook can't
+  install packages, so `kaggle/build_metric.py` writes
+  `kaggle/metric_bundle.py`: the metric with a portable Linux wheel of
+  `armiesgame` (Rust extension included, any CPython ≥ 3.10) embedded in it.
+  That one file is what goes into the notebook; it needs only numpy and
+  pandas.
 - The scoring itself is in the package, `armiesgame.competition`, so
   participants can score locally exactly as Kaggle does:
   `uv run python -m armiesgame.competition scenarios.csv submission.csv`.

@@ -1,7 +1,8 @@
 """Kaggle custom metric for the ArmiesGame competition (docs/COMPETITION.md §5).
 
-Paste this into the competition's metric notebook. It needs the armiesgame
-package importable there (built from the same version tag participants use).
+Don't paste this file into Kaggle: armiesgame isn't installed there. Run
+`uv run python kaggle/build_metric.py` and paste the self-contained
+kaggle/metric_bundle.py it writes (this file with the package embedded).
 Kaggle calls `score` once for the public scenarios and once for the private
 ones, with only those rows of the solution.
 

@@ -12,3 +12,6 @@ wheels/
 # Rust
 rust/target/
 *.so
+
+# Kaggle: built by kaggle/build_metric.py
+kaggle/metric_bundle.py
