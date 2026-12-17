@@ -26,6 +26,7 @@ web/       index.html, main.js (editor, playback, drawing), style.css,
            pkg/ (built WebAssembly), data.json (rules, presets, maps)
 tests/
 docs/COMPETITION.md   Kaggle competition spec (draft)
+docs/PYTHON_TUTORIAL.md   running battles from Python
 ```
 
 ## Units
