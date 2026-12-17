@@ -15,7 +15,7 @@ still beats Red.**
 - Participants get the simulator, so they can test armies locally. Battles are
   deterministic: the same scenario and army always give the same result.
 - No starter notebook is published. Kaggle's sample submission is the empty
-  baseline (§8).
+  baseline (§9).
 
 The host sets up the Kaggle competition. This document covers everything the
 host uploads.
@@ -81,11 +81,6 @@ scenario_id,blue_army
 ```
 One row per scenario. Order doesn't matter; extra rows are ignored.
 
-### Solution file (host only, uploaded to Kaggle, never published)
-`scenario_id, map_id, terrain, red_army, Usage` with `Usage` = `Public` or
-`Private`. The terrain is copied into each row so the scoring script needs no
-other file.
-
 ## 4. Valid Blue army
 
 A Blue army is invalid, and the scenario scores 1000, if any of these hold:
@@ -108,8 +103,8 @@ Red armies in the scenarios follow the same rules on their side (columns
 - Python, no internet, **30-minute limit** (Kaggle's documented default for
   custom metrics). The simulator (the `armiesgame` wheel for Kaggle's
   Linux, with its Rust extension) is attached as a dataset.
-- For each row: parse and validate, run the battle, score, then sum per
-  `Usage`.
+- For each scenario: parse and validate, run the battle, score, then sum
+  over the public scenarios and over the private ones.
 - **Time guard:** the script tracks elapsed time. If it nears the limit,
   every scenario not yet scored gets 1000, so the script never crashes or
   times out.
@@ -128,13 +123,14 @@ Kaggle's hardware. The time guard stays as a last resort.
 
 ## 6. Simulator package and rules
 
-- Published as a versioned pip package (`armiesgame==X.Y.Z`) with prebuilt
-  wheels for Linux, macOS and Windows (Rust extension, abi3), plus the
-  source. The rules are float32 IEEE arithmetic with a fixed operation order
-  and no fused multiply-add, so results are the same everywhere; the test
-  suite already checks native against WebAssembly bit for bit.
+- Participants get the simulator's source code (a version tag of the
+  repository) and install it themselves: Rust plus `uv sync`, as in the
+  README. No pip package is published. The rules are float32 IEEE arithmetic
+  with a fixed operation order and no fused multiply-add, so results are the
+  same on every platform; the test suite already checks native against
+  WebAssembly bit for bit.
 - **The host may update the rules during the competition.** If so: new
-  package version, the scorer is updated, **all submissions are rescored**,
+  version tag, the scorer is updated, **all submissions are rescored**,
   and participants are told. The competition rules page must say this from
   day one.
 - **Cross-platform check (before launch):** run the full scenario set with
@@ -148,7 +144,7 @@ Kaggle's hardware. The time guard stays as a last resort.
 
 ## 7. Maps (11, all hand-made, all symmetric)
 
-Existing presets:
+Cell ranges are inclusive.
 
 | id | name | idea |
 |---|---|---|
@@ -158,20 +154,14 @@ Existing presets:
 | 3 | rocky pass | rock walls with a central pass, forest at its mouths |
 | 4 | forest river | river with one central bridge, forested banks |
 | 5 | deep forest | wood across the middle, two paths, central clearing with rocks |
+| 6 | ford | wide river (x 26–33) with three narrow bridges (y 5–6, 19–20, 33–34) |
+| 7 | central rocks | a large rock mass in the centre (x 25–34, y 14–25), small rock pillars near both zones |
+| 8 | forest maze | interlocking rock walls and forest strips that force a zig-zag through slow ground |
+| 9 | island | a river ring around a central island (x 22–37, y 8–31), one bridge on each side at y 19–20, forest on the island |
+| 10 | double river | a river in front of each zone (x 20–21 and 38–39), bridges at y 4–5 and 34–35, forest between them |
 
-New maps:
-
-| id | name | idea |
-|---|---|---|
-| 6 | ford | wide river (x 26–34) with three narrow bridges (y 5–7, 19–21, 33–35) |
-| 7 | central rocks | a large rock mass in the centre (x 25–35, y 14–26), small rock pillars near both zones |
-| 8 | forest maze | interlocking vertical forest strips that force a zig-zag through slow ground |
-| 9 | island | a river ring around a central island (x 22–38, y 8–32), one bridge on each side at y 19–21, forest on the island |
-| 10 | double river | a river in front of each zone (x 21–22 and 37–38), bridges at y 4–6 and 34–36, forest between them |
-
-Exact layouts are fixed when the maps are built. Every new map is checked:
-left/right symmetric, Red and Blue zones mostly free, and at least one path
-between the zones.
+The test suite checks every map: left/right symmetric, Red and Blue zones
+free, and a path between the zones.
 
 ## 8. Scenario generator
 
@@ -179,14 +169,11 @@ between the zones.
   exactly.
 - **Map:** uniform over the 11 maps (about 90 each).
 - **Red budget:** uniform integer in 40–120 points.
-- **Red army:**
-  - about **70% fully random** (random blocks of random types, positions,
-    sizes and orders),
-  - about 30% from named styles (shield wall, cavalry charge, skirmishers,
-    horde, balanced, one type only, front line with slingers behind, cavalry
-    flanks, hold turtle, timed-hold ambush), scaled to the budget and
-    jittered.
-- **Red orders:** only the four allowed (`M`, `H10`, `H30`, `H`).
+- **Red army: fully random**, no preset styles. The budget is spent on
+  random blocks: each block has a random type, size, position in Red's zone
+  and order.
+- **Red orders:** each block gets one of the four allowed orders (`M`,
+  `H10`, `H30`, `H`) at random.
 - **Red validity:** one unit per cell, never on river or rocks, inside Red's
   zone. Units that break a rule are moved to the nearest free valid cell, or
   dropped.
@@ -202,15 +189,12 @@ scores go into a table here, to calibrate the leaderboard.
 
 1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). This
    is also `sample_submission.csv`.
-2. **Mirror Red:** Red's army mirrored onto Blue's side (x → 60 − x), same
-   types and orders. On a symmetric map this is an exact mirror match, so
-   it's almost always a draw: Red's price + 100.
-3. **Mirror Red + 1:** the mirror plus one militia, in the free valid cell
-   closest to the mirrored army's front centre. Usually a win at Red's price
-   + 1; a few edge cases (deadlocks, chaotic battles) are expected and
-   accepted.
-4–7. **Cheapest single-type army, by binary search,** one baseline per type:
-   only militia (4), only pikemen (5), only riders (6), only slingers (7).
+2. **Mirror Red + 1:** Red's army mirrored onto Blue's side (cell x → 59 − x),
+   same types and orders, plus one militia in the free valid cell closest to
+   the mirrored army's front centre. Usually a win at Red's price + 1; a few
+   edge cases (deadlocks, chaotic battles) are expected and accepted.
+3–6. **Cheapest single-type army, by binary search,** one baseline per type:
+   only militia (3), only pikemen (4), only riders (5), only slingers (6).
    - Layout for N units of the type: a compact block centred vertically on
      y = 20, front column at Blue's zone edge, filled front to back and
      centre outwards, one unit per cell, skipping river and rock cells, all
@@ -221,31 +205,3 @@ scores go into a table here, to calibrate the leaderboard.
      the result and keep the smallest that wins.
    - If no N ≤ 125 wins, submit the empty army (scores 1000, the same as a
      loss).
-8. **Cheapest of the four types:** for each scenario, the cheapest winning
-   army among baselines 4–7.
-
-## 10. Website changes
-
-- **One unit per cell:** the editor refuses to place a unit in an occupied
-  cell. Presets, random armies and "Copy to other side" follow the rule too.
-- **Orders:** the hold choices become exactly ∞, 10 s and 30 s (plus March).
-- **Maps:** the 5 new maps are added to the map list.
-- Optional, for the host: a replay viewer that loads a scenario line and a
-  submission line and plays the battle. Useful for the closed test and for
-  checking reported problems.
-
-## 11. Before launch
-
-1. Build the maps, the generator, the scorer and the baselines.
-2. **Closed test:** try to break the rules. Run searches for exploits:
-   edge glitches, deadlock farming, kiting, stacking along cell boundaries.
-   Fix what is found, then freeze version 1.0.
-3. **Confirm the worst-case scoring time on Kaggle** (§5).
-4. Cross-platform determinism check (§6).
-5. Score all baselines and record them in §9.
-6. Write the competition pages: overview, evaluation (§2), data (§3–4),
-   rules. The rules must say:
-   - submissions must be generated by code,
-   - winners must publish code that reproduces their submission,
-   - the host may update the simulation rules, and all submissions are then
-     rescored.
