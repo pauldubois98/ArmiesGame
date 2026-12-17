@@ -7,12 +7,11 @@ deterministic, and the same Rust simulation runs in the browser
 (WebAssembly) and in Python, for tools and AI. Play it online at
 https://pauldubois98.github.io/ArmiesGame/.
 
-## Run battles from Python (the simulation is in Rust)
+## Run battles from Python
 
-**How it works.** The battle rules are written in Rust in `rust/core`. PyO3
-turns them into a Python module, `armiesgame._core`, and maturin compiles it.
-You never call Rust yourself: you use `armiesgame.sim.Battle` like any Python
-class, and each `run()` or `step()` executes in compiled Rust.
+**How it works.** The battle rules are written in Rust in `rust/core`.
+PyO3 turns them into a Python module, `armiesgame._core`, and maturin compiles it.
+You never call Rust yourself: you use `armiesgame.sim.Battle` like any Python class, and each `run()` or `step()` executes in compiled Rust.
 
 ### Setup (one time)
 

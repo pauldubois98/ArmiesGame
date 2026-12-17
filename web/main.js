@@ -640,7 +640,7 @@ function enterDeploy() {
   $("pause").textContent = "Pause";
   $("banner").hidden = true;
   $("clock").textContent = "";
-  setStatus("Deploy both armies, then press Fight! (space)");
+  setStatus("Deploy");
   refreshPanel();
 }
 
@@ -672,7 +672,7 @@ function endBattle() {
   banner.hidden = false;
   banner.className = w === 0 ? "blue" : w === 1 ? "red" : "";
   banner.textContent = w === 0 ? "Blue wins" : w === 1 ? "Red wins" : "Draw";
-  setStatus(`Finished · space to go back to deployment`);
+  setStatus(`Finished`);
   refreshPanel();
 }
 
