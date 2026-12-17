@@ -1,9 +1,8 @@
 # Run battles from Python (the simulation is in Rust)
 
-**How it works.** The battle rules are written in Rust in `rust/core`. PyO3
-turns them into a Python module, `armiesgame._core`, and maturin compiles it.
-You never call Rust yourself: you use `armiesgame.sim.Battle` like any Python
-class, and each `run()` or `step()` executes in compiled Rust.
+**How it works.** The battle rules are written in Rust in `rust/core`.
+PyO3 turns them into a Python module, `armiesgame._core`, and maturin compiles it.
+You never call Rust yourself: you use `armiesgame.sim.Battle` like any Python class, and each `run()` or `step()` executes in compiled Rust.
 
 ## Setup (one time)
 
@@ -57,8 +56,7 @@ R:14:10:M;S:8:14:H10
 }
 ```
 
-`winner` is `"blue"`, `"red"` or `null` for a draw (here both armies wiped
-each other out). `result.to_dict()` gives the same as a Python dict.
+`winner` is `"blue"`, `"red"` or `null` for a draw (here both armies wiped each other out). `result.to_dict()` gives the same as a Python dict.
 
 **Parallel runs:** for several CPU cores, use `armiesgame.tools.runner.run_many`.
 It runs the battles across worker processes.

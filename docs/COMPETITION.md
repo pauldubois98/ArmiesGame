@@ -1,8 +1,5 @@
 # Kaggle competition spec (draft)
 
-Status: **spec only, nothing built yet.** Decisions below were agreed on
-2026-12-17. Open items are marked **TODO**.
-
 ## 1. The task
 
 Each scenario is a map and a Red army. For every scenario, participants
@@ -38,17 +35,8 @@ For each scenario, the battle is run with the submitted Blue army:
 
 ## 3. Files
 
-All coordinates are in arena units: x from 0 (Blue's back edge) to 60, y from
-0 (top) to 40. Blue deploys in x ∈ [0, 18], Red in x ∈ [42, 60].
-
-### `maps.csv`
-```
-map_id,name,terrain
-0,open field,"000000…/000000…/…"
-```
-- `terrain`: 40 rows of 60 digits, top row first, rows separated by `/`.
-  Digits: 0 plain, 1 forest, 2 river, 3 bridge, 4 rocks.
-- Every map is left/right symmetric.
+All coordinates are in arena units: x from 0 (Blue's back edge) to 60, y from 0 (top) to 40.
+Blue deploys in x ∈ [0, 18], Red in x ∈ [42, 60].
 
 ### `scenarios.csv`
 ```
@@ -59,19 +47,16 @@ scenario_id,map_id,red_army
 ### Army format (Red in scenarios, Blue in submissions)
 - One `T:x:y:O` per unit, units separated by `;`.
 - `T`: `M` militia, `P` pikeman, `S` slinger, `R` rider.
-- `x`, `y`: **integers, the unit's 1×1 cell** (x 0–59 from Blue's back edge,
-  y 0–39 from the top). The unit stands at the cell centre, (x + 0.5, y + 0.5).
-  Anything that isn't a plain non-negative integer (`3.5`, `-1`, `1e3`) is
-  malformed.
+- `x`, `y`: **integers, the unit's 1×1 cell** (x 0–59 from Blue's back edge, y 0–39 from the top).
+The unit stands at the cell centre, (x + 0.5, y + 0.5).
+Anything that isn't a plain non-negative integer (`3.5`, `-1`, `1e3`) is malformed.
 - `O`, one of exactly four orders:
   - `M` march,
   - `H10` hold 10 s, then march,
   - `H30` hold 30 s, then march,
   - `H` hold forever.
 - An empty string is an empty army.
-- In the package: `Deployment.from_string(text)` parses this format
-  (ValueError if malformed) and `deployment.to_string()` writes it. Battle
-  results come as JSON with `result.to_json()`.
+- In the package: `Deployment.from_string(text)` parses this format (ValueError if malformed) and `deployment.to_string()` writes it. Battle results come as JSON with `result.to_json()`.
 
 ### `sample_submission.csv`
 ```
@@ -84,63 +69,43 @@ One row per scenario. Order doesn't matter; extra rows are ignored.
 ## 4. Valid Blue army
 
 A Blue army is invalid, and the scenario scores 1000, if any of these hold:
-1. It can't be parsed: an unknown type or order, or a cell that isn't a
-   non-negative integer.
+1. It can't be parsed: an unknown type or order, or a cell that isn't a non-negative integer.
 2. It has **more than 125 units**.
 3. A unit's cell is outside Blue's zone: x 0–17, y 0–39.
 4. A unit's cell is **river or rocks**.
 5. **Two units share a cell** (the same x and y).
 
-Riders are wider than a cell, so riders in neighbouring cells overlap
-slightly; that is allowed. Mirroring a unit to the other side maps cell x to
-59 − x, which keeps mirror matches exact.
+Riders are wider than a cell, so riders in neighbouring cells overlap slightly; that is allowed.
+Mirroring a unit to the other side maps cell x to 59 − x, which keeps mirror matches exact.
 
-Red armies in the scenarios follow the same rules on their side (columns
-42–59).
+Red armies in the scenarios follow the same rules on their side (columns 42–59).
 
 ## 5. Scoring script (Kaggle metric notebook)
 
-- Python, no internet, **30-minute limit** (Kaggle's documented default for
-  custom metrics). The simulator (the `armiesgame` wheel for Kaggle's
-  Linux, with its Rust extension) is attached as a dataset.
-- For each scenario: parse and validate, run the battle, score, then sum
-  over the public scenarios and over the private ones.
-- **Time guard:** the script tracks elapsed time. If it nears the limit,
-  every scenario not yet scored gets 1000, so the script never crashes or
-  times out.
+- Python, no internet, **30-minute limit** (Kaggle's documented default for custom metrics). The simulator (the `armiesgame` wheel for Kaggle's Linux, with its Rust extension) is attached as a dataset.
+- For each scenario: parse and validate, run the battle, score, then sum over the public scenarios and over the private ones.
+- **Time guard:** the script tracks elapsed time.
+If it nears the limit, every scenario not yet scored gets 1000, so the script never crashes or times out.
 
 ### Scoring time (measured on the dev machine, one process)
-The simulator is Rust, float32. With Red armies of 40–120
-points on the 11 maps:
+The simulator is Rust, float32. With Red armies of 40–120 points on the 11 maps:
 - mirror + 1 unit: about 18 s per 1,000 battles;
 - 125 militia, march: about 35 s; 125 slingers, hold: about 52 s;
 - 125 pikemen, hold forever (the slowest found): about 76 s.
 
-The numpy version took 4–9 minutes for the same sets. Even a battle that
-lasts the full 2,400 ticks with 245 units takes about 0.2 s, so a whole
-submission of such battles stays under 4 minutes. **TODO:** confirm on
-Kaggle's hardware. The time guard stays as a last resort.
+The numpy version took 4–9 minutes for the same sets. Even a battle that lasts the full 2,400 ticks with 245 units takes about 0.2 s, so a whole submission of such battles stays under 4 minutes.
+**TODO:** confirm on Kaggle's hardware.
+The time guard stays as a last resort.
 
 ## 6. Simulator package and rules
 
 - Participants get the simulator's source code (a version tag of the
-  repository) and install it themselves: Rust plus `uv sync`, as in the
-  README. No pip package is published. The rules are float32 IEEE arithmetic
-  with a fixed operation order and no fused multiply-add, so results are the
-  same on every platform; the test suite already checks native against
-  WebAssembly bit for bit.
-- **The host may update the rules during the competition.** If so: new
-  version tag, the scorer is updated, **all submissions are rescored**,
-  and participants are told. The competition rules page must say this from
-  day one.
-- **Cross-platform check (before launch):** run the full scenario set with
-  the baselines on Linux, macOS, Windows and Kaggle. Every battle result and
-  `state_hash` must match bit for bit. The scorer's result is authoritative
-  either way.
-- Battle rules relevant to participants: 120 s limit (2,400 ticks of 0.05 s),
-  then a draw. If nothing moves and no damage is dealt for 3 s, every HOLD
-  unit switches to MARCH. If that changes nothing either, the battle ends as
-  a draw (deadlock).
+  repository) and install it themselves: Rust plus `uv sync`, as in the README.
+No pip package is published.
+The rules are float32 IEEE arithmetic with a fixed operation order and no fused multiply-add, so results are the same on every platform; the test suite already checks native against WebAssembly bit for bit.
+- Battle rules relevant to participants: 120 s limit (2,400 ticks of 0.05 s), then a draw.
+If nothing moves and no damage is dealt for 3 s, every HOLD unit switches to MARCH.
+If that changes nothing either, the battle ends as a draw (deadlock).
 
 ## 7. Maps (11, all hand-made, all symmetric)
 
@@ -160,48 +125,28 @@ Cell ranges are inclusive.
 | 9 | island | a river ring around a central island (x 22–37, y 8–31), one bridge on each side at y 19–20, forest on the island |
 | 10 | double river | a river in front of each zone (x 20–21 and 38–39), bridges at y 4–5 and 34–35, forest between them |
 
-The test suite checks every map: left/right symmetric, Red and Blue zones
-free, and a path between the zones.
+The test suite checks every map: left/right symmetric, Red and Blue zones free, and a path between the zones.
 
 ## 8. Scenario generator
 
-- 1,000 scenarios from one fixed master seed, so the set can be rebuilt
-  exactly.
+- 1,000 scenarios from one fixed master seed, so the set can be rebuilt exactly.
 - **Map:** uniform over the 11 maps (about 90 each).
 - **Red budget:** uniform integer in 40–120 points.
-- **Red army: fully random**, no preset styles. The budget is spent on
-  random blocks: each block has a random type, size, position in Red's zone
-  and order.
-- **Red orders:** each block gets one of the four allowed orders (`M`,
-  `H10`, `H30`, `H`) at random.
-- **Red validity:** one unit per cell, never on river or rocks, inside Red's
-  zone. Units that break a rule are moved to the nearest free valid cell, or
-  dropped.
-- **Winnability:** a few scenarios where no baseline wins are acceptable. The
-  generator reports how many there are; if there are many, it regenerates
-  them.
+- **Red army: fully random**, no preset styles.
+The budget is spent on random blocks: each block has a random type, size, position in Red's zone and order.
+- **Red orders:** each block gets one of the four allowed orders (`M`, `H10`, `H30`, `H`) at random.
+- **Red validity:** one unit per cell, never on river or rocks, inside Red's zone.
+Units that break a rule are moved to the nearest free valid cell, or dropped.
 - Public/private split: random, 500/500, stratified by map.
 
 ## 9. Baseline submissions (host only, not published)
 
-Each baseline is a full `submission.csv`, scored by the real scorer. The
-scores go into a table here, to calibrate the leaderboard.
+Each baseline is a full `submission.csv`, scored by the real scorer. The scores go into a table here, to calibrate the leaderboard.
 
-1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). This
-   is also `sample_submission.csv`.
-2. **Mirror Red + 1:** Red's army mirrored onto Blue's side (cell x → 59 − x),
-   same types and orders, plus one militia in the free valid cell closest to
-   the mirrored army's front centre. Usually a win at Red's price + 1; a few
-   edge cases (deadlocks, chaotic battles) are expected and accepted.
-3–6. **Cheapest single-type army, by binary search,** one baseline per type:
-   only militia (3), only pikemen (4), only riders (5), only slingers (6).
-   - Layout for N units of the type: a compact block centred vertically on
-     y = 20, front column at Blue's zone edge, filled front to back and
-     centre outwards, one unit per cell, skipping river and rock cells, all
-     on MARCH. The block is about twice as tall as deep, so it fits in the
-     zone.
-   - Binary search on N in 1–125 for a winning N. Winning isn't strictly
-     monotonic in N, so after the search, also try the few sizes just below
-     the result and keep the smallest that wins.
-   - If no N ≤ 125 wins, submit the empty army (scores 1000, the same as a
-     loss).
+1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). This is also `sample_submission.csv`.
+2. **Mirror Red + 1:** Red's army mirrored onto Blue's side (cell x → 59 − x), same types and orders, plus one militia in the free valid cell away from the mirrored army's front centre. Usually a win at Red's price + 1; a few edge cases (deadlocks, chaotic battles) are expected and accepted.
+3. **Cheapest single-type army, by binary search,** one baseline per type: only militia (3), only pikemen (4), only riders (5), only slingers (6).
+   - Layout for N units of the type: a compact block centred vertically on y = 20, front column at Blue's zone edge, filled front to back and centre outwards, one unit per cell, skipping river and rock cells, all on MARCH.
+The block is about twice as tall as deep, so it fits in the zone.
+   - Binary search on N in 1–125 for a winning N. Winning isn't strictly monotonic in N, so after the search, also try the few sizes just below the result and keep the smallest that wins.
+   - If no N ≤ 125 wins, submit the empty army (scores 1000, the same as a loss).
