@@ -75,6 +75,9 @@ island and double river.
 
 ## Play in the browser
 
+**Online:** https://pauldubois98.github.io/ArmiesGame/ (deployed by
+`.github/workflows/ci.yml` on every push to `main`, after the tests pass).
+
 ```bash
 uv run armiesgame          # serves the repo, open http://127.0.0.1:8000/web/
 ```
