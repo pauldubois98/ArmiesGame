@@ -11,8 +11,8 @@ still beats Red.**
 - Individual participants only (no teams), 5 submissions a day.
 - Participants get the simulator, so they can test armies locally. Battles are
   deterministic: the same scenario and army always give the same result.
-- No starter notebook is published. Kaggle's sample submission is the empty
-  baseline (§9).
+- No starter notebook is published. Kaggle's sample submission is a
+  losing baseline (§9).
 
 The host sets up the Kaggle competition. This document covers everything the
 host uploads.
@@ -55,16 +55,20 @@ Anything that isn't a plain non-negative integer (`3.5`, `-1`, `1e3`) is malform
   - `H10` hold 10 s, then march,
   - `H30` hold 30 s, then march,
   - `H` hold forever.
-- An empty string is an empty army.
+- An empty string is an empty army. Kaggle rejects an upload with an empty
+  cell, so on Kaggle an army has at least one unit; a scenario you want to
+  skip can simply be left out (it scores 1000, like any loss).
 - In the package: `Deployment.from_string(text)` parses this format (ValueError if malformed) and `deployment.to_string()` writes it. Battle results come as JSON with `result.to_json()`.
 
 ### `sample_submission.csv`
 ```
 scenario_id,blue_army
-0,""
+0,M:0:20:M
+1,M:0:20:M
 …
 ```
-One row per scenario. Order doesn't matter; extra rows are ignored.
+One row per scenario, each with a single marching militia (it loses every
+battle, so it scores 1000 everywhere). Order doesn't matter; extra rows are ignored.
 
 ## 4. Valid Blue army
 
@@ -160,10 +164,10 @@ Units that break a rule are moved to the nearest free valid cell, or dropped.
 
 Each baseline is a full `submission.csv`, scored by the real scorer. The scores go into a table here, to calibrate the leaderboard.
 
-1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). This is also `sample_submission.csv`.
+1. **Empty:** no units. Every scenario scores 1000 (500,000 per split). `sample_submission.csv` (one marching militia, `M:0:20:M`, which loses everywhere) scores the same.
 2. **Mirror Red + 1:** Red's army mirrored onto Blue's side (cell x → 59 − x), same types and orders, plus one militia in the free valid cell away from the mirrored army's front centre. Usually a win at Red's price + 1; a few edge cases (deadlocks, chaotic battles) are expected and accepted.
 3. **Cheapest single-type army, by binary search,** one baseline per type: only militia (3), only pikemen (4), only riders (5), only slingers (6).
    - Layout for N units of the type: a compact block centred vertically on y = 20, front column at Blue's zone edge, filled front to back and centre outwards, one unit per cell, skipping river and rock cells, all on MARCH.
 The block is about twice as tall as deep, so it fits in the zone.
    - Binary search on N in 1–125 for a winning N. Winning isn't strictly monotonic in N, so after the search, also try the few sizes just below the result and keep the smallest that wins.
-   - If no N ≤ 125 wins, submit the empty army (scores 1000, the same as a loss).
+   - If no N ≤ 125 wins, leave the scenario out (scores 1000, the same as a loss).
