@@ -7,7 +7,6 @@ const TERRAIN_COLORS = ["#dfe4cc", "#7fa060", "#6fa3cf", "#b08a5a", "#9a958c"];
 const PLAIN = 0, RIVER = 2, BRIDGE = 3, ROCKS = 4;
 const TEAM_COLORS = ["#2f5fb8", "#c2412f"];
 const TEAM_DARK = ["#1c3a73", "#7a2519"];
-const GLYPHS = ["M", "P", "S", "R"];
 const SNAP_COLS = 9; // x, y, hp, type, team, alive, facing, order (0 march, 1 hold), hold seconds left (-1 = none/forever)
 const BASE_SPEED = 6;  // simulated seconds per real second at "1×"
 const HEAD_START_S = 0.15; // real seconds of playback the worker computes before playback starts
@@ -742,6 +741,29 @@ function layout() {
 }
 new ResizeObserver(layout).observe(canvas);
 
+// The outline of a unit, by type: militia circle, pikeman square, slinger
+// triangle and rider oval (both pointing where the unit faces). Sizes keep
+// roughly the same area as a circle of radius r.
+function bodyPath(c, x, y, r, type, fx, fy) {
+  c.beginPath();
+  if (type === 1) { // pikeman: square
+    const h = r * 0.88;
+    c.rect(x - h, y - h, 2 * h, 2 * h);
+  } else if (type === 2) { // slinger: triangle
+    const R = r * 1.25;
+    for (let k = 0; k < 3; k++) {
+      const a = Math.atan2(fy, fx) + (k * 2 * Math.PI) / 3;
+      const px = x + Math.cos(a) * R, py = y + Math.sin(a) * R;
+      if (k === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.closePath();
+  } else if (type === 3) { // rider: oval, long along the facing
+    c.ellipse(x, y, r * 1.15, r * 0.78, Math.atan2(fy, fx), 0, Math.PI * 2);
+  } else { // militia: circle
+    c.arc(x, y, r, 0, Math.PI * 2);
+  }
+}
+
 // holdFrac: for a timed HOLD, the share of hold time left (1 during deployment); null otherwise.
 function drawBody(c, x, y, r, type, team, facing, hp, order, dead, holdFrac = null) {
   if (dead) {
@@ -766,31 +788,19 @@ function drawBody(c, x, y, r, type, team, facing, hp, order, dead, holdFrac = nu
   c.strokeStyle = TEAM_DARK[team];
   const timed = order === "hold" && holdFrac !== null;
   c.lineWidth = Math.max(1, r * (order === "hold" && !timed ? 0.32 : 0.14));
-  c.beginPath();
-  c.arc(x, y, r, 0, Math.PI * 2);
+  bodyPath(c, x, y, r, type, fx, fy);
   c.fill();
   c.stroke();
-  if (timed && holdFrac > 0) { // timed hold: dashed thick ring that runs down like a clock
-    c.lineWidth = Math.max(1.5, r * 0.32);
+  if (timed && holdFrac > 0) { // timed hold: dashed ring around the body that runs down like a clock
+    c.lineWidth = Math.max(1.5, r * 0.24);
     c.setLineDash([Math.max(2, r * 0.45), Math.max(1.5, r * 0.3)]);
     c.beginPath();
-    c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(holdFrac, 1));
+    c.arc(x, y, r * 1.45, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(holdFrac, 1));
     c.stroke();
     c.setLineDash([]);
   }
-  if (type === 3) { // rider: inner ring
-    c.strokeStyle = "rgba(255,255,255,0.55)";
-    c.lineWidth = Math.max(1, r * 0.12);
-    c.beginPath(); c.arc(x, y, r * 0.72, 0, Math.PI * 2); c.stroke();
-  }
-  if (r >= 5) {
-    c.fillStyle = "white";
-    c.font = `700 ${Math.round(r * 1.05)}px system-ui, sans-serif`;
-    c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(GLYPHS[type], x, y + r * 0.05);
-  }
   if (order === "march" && r >= 4) { // small chevron pointing where the unit faces
-    const tx = x + fx * r * 1.25, ty = y + fy * r * 1.25;
+    const tx = x + fx * r * 1.6, ty = y + fy * r * 1.6;
     c.fillStyle = TEAM_DARK[team];
     c.beginPath();
     c.moveTo(tx + fx * r * 0.35, ty + fy * r * 0.35);

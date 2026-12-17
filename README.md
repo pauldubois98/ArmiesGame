@@ -98,8 +98,11 @@ The page is ready about 0.15 s after loading (the console logs
   then march). **Set order** paints the current order onto existing units.
   Hover a unit to see its order. Preset armies load with one click on the side
   being edited; Random and "Copy to other side" fill a side quickly.
-- Forever-HOLD units have a thick solid outline; timed-HOLD units a dashed one
-  that runs down like a clock during the battle. MARCH units have a small arrow.
+- Each unit type has its own shape: militia circle, pikeman square (with its
+  pike), slinger triangle, rider oval; triangles and ovals point where the
+  unit faces. Forever-HOLD units have a thick outline; timed-HOLD units a
+  dashed ring that runs down like a clock during the battle. MARCH units
+  have a small arrow.
 - **Map** (`t`): pick a terrain and paint with the brush; right-drag paints
   plain. *Symmetric painting* (on by default) mirrors each stroke so neither
   side gets better ground. Preset maps load with one click on their thumbnail;
