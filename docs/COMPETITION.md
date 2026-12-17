@@ -53,13 +53,16 @@ map_id,name,terrain
 ### `scenarios.csv`
 ```
 scenario_id,map_id,red_army
-0,3,"P:44.50:20.50:M;S:47.50:18.50:H30;…"
+0,3,"P:44:20:M;S:47:18:H30;…"
 ```
 
 ### Army format (Red in scenarios, Blue in submissions)
-- Units separated by `;`. Each unit is `T:x:y:O`.
+- One `T:x:y:O` per unit, units separated by `;`.
 - `T`: `M` militia, `P` pikeman, `S` slinger, `R` rider.
-- `x`, `y`: decimals, rounded to 2 places by the scorer.
+- `x`, `y`: **integers, the unit's 1×1 cell** (x 0–59 from Blue's back edge,
+  y 0–39 from the top). The unit stands at the cell centre, (x + 0.5, y + 0.5).
+  Anything that isn't a plain non-negative integer (`3.5`, `-1`, `1e3`) is
+  malformed.
 - `O`, one of exactly four orders:
   - `M` march,
   - `H10` hold 10 s, then march,
@@ -67,7 +70,8 @@ scenario_id,map_id,red_army
   - `H` hold forever.
 - An empty string is an empty army.
 - In the package: `Deployment.from_string(text)` parses this format
-  (ValueError if malformed) and `deployment.to_string()` writes it.
+  (ValueError if malformed) and `deployment.to_string()` writes it. Battle
+  results come as JSON with `result.to_json()`.
 
 ### `sample_submission.csv`
 ```
@@ -85,19 +89,16 @@ other file.
 ## 4. Valid Blue army
 
 A Blue army is invalid, and the scenario scores 1000, if any of these hold:
-1. It can't be parsed: an unknown type or order, or a malformed number.
+1. It can't be parsed: an unknown type or order, or a cell that isn't a
+   non-negative integer.
 2. It has **more than 125 units**.
-3. A unit's cell is outside Blue's zone (columns 0–17).
+3. A unit's cell is outside Blue's zone: x 0–17, y 0–39.
 4. A unit's cell is **river or rocks**.
-5. **Two units share a cell.**
+5. **Two units share a cell** (the same x and y).
 
-**Cell of a unit:** with x and y rounded to 2 decimals,
-`iy = floor(y)`, and `ix = 59 − floor(60 − x)` when x < 30, otherwise
-`floor(x)`. A unit exactly on a vertical cell line belongs to the cell nearer
-its own back edge. This is the rule the simulator already uses; it keeps
-mirror symmetry exact. Units may sit anywhere inside their cell. Riders are
-wider than a cell, so riders in neighbouring cells overlap slightly; that is
-allowed.
+Riders are wider than a cell, so riders in neighbouring cells overlap
+slightly; that is allowed. Mirroring a unit to the other side maps cell x to
+59 − x, which keeps mirror matches exact.
 
 Red armies in the scenarios follow the same rules on their side (columns
 42–59).

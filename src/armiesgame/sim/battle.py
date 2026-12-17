@@ -14,6 +14,7 @@ deployments mirror exactly too.
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 
 import numpy as np
@@ -37,6 +38,22 @@ class BattleResult:
     survivors: tuple[int, int]
     remaining_hp: tuple[float, float]
     damage_dealt: tuple[float, float]
+
+    def to_dict(self) -> dict:
+        """JSON-friendly: winner is "blue", "red" or null (a draw)."""
+        return {
+            "winner": {BLUE: "blue", RED: "red"}.get(self.winner),
+            "ticks": self.ticks,
+            "seconds": round(self.seconds, 2),
+            "initial_value": {"blue": self.initial_value[0], "red": self.initial_value[1]},
+            "remaining_value": {"blue": self.remaining_value[0], "red": self.remaining_value[1]},
+            "survivors": {"blue": self.survivors[0], "red": self.survivors[1]},
+            "remaining_hp": {"blue": self.remaining_hp[0], "red": self.remaining_hp[1]},
+            "damage_dealt": {"blue": self.damage_dealt[0], "red": self.damage_dealt[1]},
+        }
+
+    def to_json(self, **kwargs) -> str:
+        return json.dumps(self.to_dict(), **kwargs)
 
     def margin(self, team: int = BLUE) -> float:
         """Share of the starting value lost by the enemy minus share lost by `team`, in [-1, 1]."""

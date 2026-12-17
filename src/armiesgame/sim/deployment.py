@@ -17,12 +17,14 @@ from .units import COST, NUM_TYPES, UNIT_TYPES, type_id
 
 ORDER_NAMES = ("march", "hold")
 
-# Army strings (the competition CSV format, docs/COMPETITION.md §3): units
-# separated by ";", each "T:x:y:O". T is a unit letter; O is one of the four
-# orders: M march, H10 / H30 hold 10 / 30 s then march, H hold forever.
+# Army strings (the competition CSV format, docs/COMPETITION.md §3): one
+# "T:x:y:O" per unit, units separated by ";". T is a unit letter; x, y are
+# the integer indices of the unit's 1×1 cell (the unit stands at the cell
+# centre, x + 0.5, y + 0.5); O is one of the four orders: M march,
+# H10 / H30 hold 10 / 30 s then march, H hold forever.
 TYPE_LETTERS = "MPSR"  # militia, pikeman, slinger, rider (UNIT_TYPES order)
 ORDER_CODES = {"M": (MARCH, np.inf), "H10": (HOLD, 10.0), "H30": (HOLD, 30.0), "H": (HOLD, np.inf)}
-_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+_CELL = re.compile(r"\d+")
 
 
 def order_id(o: int | str) -> int:
@@ -82,11 +84,13 @@ class Deployment:
 
     @classmethod
     def from_string(cls, text: str) -> Deployment:
-        """Parse an army string such as "P:44.50:20.50:M;S:47.50:18.50:H30".
+        """Parse an army string such as "P:44:20:M;S:47:18:H30".
 
-        Coordinates are rounded to 2 decimals. An empty string is an empty
-        army. Raises ValueError on anything malformed: an unknown type or
-        order, a bad number, or an empty unit between separators.
+        x, y are cell indices; each unit is placed at its cell centre. An
+        empty string is an empty army. Raises ValueError on anything
+        malformed: an unknown type or order, a cell that isn't a non-negative
+        integer, or an empty unit between separators. Whether the cells are
+        inside the arena and the right zone is for `validate` to say.
         """
         text = text.strip()
         if not text:
@@ -102,10 +106,10 @@ class Deployment:
             if o not in ORDER_CODES:
                 raise ValueError(f"unit {k}: unknown order {o!r} (use one of {', '.join(ORDER_CODES)})")
             for v in (x, y):
-                if not _NUMBER.fullmatch(v):
-                    raise ValueError(f"unit {k}: bad number {v!r}")
+                if not _CELL.fullmatch(v):
+                    raise ValueError(f"unit {k}: cell {v!r} is not a non-negative integer")
             types.append(TYPE_LETTERS.index(t))
-            xy.append((round(float(x), 2), round(float(y), 2)))
+            xy.append((int(x) + 0.5, int(y) + 0.5))
             order, hold = ORDER_CODES[o]
             orders.append(order)
             holds.append(hold)
@@ -113,17 +117,21 @@ class Deployment:
                    np.array(orders, dtype=np.int64), np.array(holds, dtype=np.float64))
 
     def to_string(self) -> str:
-        """The army string for this deployment (coordinates to 2 decimals).
+        """The army string for this deployment.
 
-        Raises ValueError if a HOLD unit has a hold time other than 10 s, 30 s
-        or forever, which the format can't express."""
+        Raises ValueError if a unit isn't at a cell centre, or a HOLD unit has
+        a hold time other than 10 s, 30 s or forever: the format can't
+        express either."""
         codes = {(order, hold): code for code, (order, hold) in ORDER_CODES.items()}
         out = []
         for t, (x, y), o, h in zip(self.types, self.xy, self.orders, self.hold_times):
             key = (MARCH, np.inf) if o == MARCH else (HOLD, float(h))
             if key not in codes:
                 raise ValueError(f"hold time {h} s can't be written: only 10, 30 or forever")
-            out.append(f"{TYPE_LETTERS[t]}:{x:.2f}:{y:.2f}:{codes[key]}")
+            ix, iy = x - 0.5, y - 0.5
+            if not (ix == int(ix) >= 0 and iy == int(iy) >= 0):
+                raise ValueError(f"unit at ({x}, {y}) is not at a cell centre")
+            out.append(f"{TYPE_LETTERS[t]}:{int(ix)}:{int(iy)}:{codes[key]}")
         return ";".join(out)
 
     def to_units(self) -> list[dict]:
