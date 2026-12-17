@@ -56,8 +56,8 @@ Anything that isn't a plain non-negative integer (`3.5`, `-1`, `1e3`) is malform
   - `H30` hold 30 s, then march,
   - `H` hold forever.
 - An empty string is an empty army. Kaggle rejects an upload with an empty
-  cell, so on Kaggle an army has at least one unit; a scenario you want to
-  skip can simply be left out (it scores 1000, like any loss).
+  cell, so on Kaggle an army has at least one unit; for a scenario you want
+  to skip, submit any losing army, such as the sample's (1000, like any loss).
 - In the package: `Deployment.from_string(text)` parses this format (ValueError if malformed) and `deployment.to_string()` writes it. Battle results come as JSON with `result.to_json()`.
 
 ### `sample_submission.csv`
