@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from armiesgame.sim import BLUE, HOLD, MAP_PRESETS, RED, Battle, BattleConfig, Terrain, block, map_preset, preset, random_deployment, validate
-from armiesgame.sim.terrain import BRIDGE, FOREST, RIVER, ROCKS
+from armiesgame.sim.terrain import BRIDGE, FOREST, IMPASSABLE, RIVER, ROCKS
 from armiesgame.sim.units import MILITIA, PIKEMAN, RIDER, SLINGER
 
 C = BattleConfig()
@@ -97,3 +97,15 @@ def test_validate_rejects_units_on_rocks():
     errs = validate(block(MILITIA, 3, 6, MID, 1), BLUE, C, terrain=t)
     assert any("impassable" in e for e in errs)
     assert validate(block(MILITIA, 3, 10, MID, 1), BLUE, C, terrain=t) == []
+
+
+@pytest.mark.parametrize("name", MAP_PRESETS)
+def test_preset_maps_connect_the_zones_and_leave_them_free(name):
+    t = map_preset(name)
+    blocked = IMPASSABLE[t.grid]
+    d = int(C.deploy_depth)
+    assert blocked[:d].mean() < 0.1 and blocked[W - d:].mean() < 0.1  # zones mostly free
+    blue_zone = np.zeros_like(blocked)
+    blue_zone[:d] = True
+    D = t.distance_field(blue_zone)
+    assert np.isfinite(D[W - d:][~blocked[W - d:]]).all()  # every free red cell can reach blue

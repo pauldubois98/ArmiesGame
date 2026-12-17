@@ -242,6 +242,13 @@ def _river(t: Terrain, bridges: list[tuple[int, int]]) -> None:
         t.grid[mid - 1:mid + 1, y0:y1] = BRIDGE
 
 
+def _sym(g: np.ndarray, x0: int, x1: int, y0: int, y1: int, kind: int) -> None:
+    """Paint cells [x0, x1) × [y0, y1) and their left/right mirror image."""
+    w = g.shape[0]
+    g[x0:x1, y0:y1] = kind
+    g[w - x1:w - x0, y0:y1] = kind
+
+
 def map_preset(name: str, width: int = 60, height: int = 40) -> Terrain:
     """Left/right symmetric maps, so neither side has the better ground."""
     t = Terrain.plain(width, height)
@@ -277,10 +284,43 @@ def map_preset(name: str, width: int = 60, height: int = 40) -> Terrain:
         for x0, x1 in ((8, 18), (42, 52)):  # wooded corners in both deployment zones
             g[x0:x1, 0:5] = FOREST
             g[x0:x1, 35:40] = FOREST
+    elif name == "ford":
+        g[26:34, :] = RIVER  # a wide river...
+        for y0, y1 in ((5, 7), (19, 21), (33, 35)):  # ...with three narrow bridges
+            g[26:34, y0:y1] = BRIDGE
+        _sym(g, 21, 24, 11, 16, FOREST)  # small woods on the near banks
+        _sym(g, 21, 24, 24, 29, FOREST)
+    elif name == "central rocks":
+        g[25:35, 14:26] = ROCKS  # a rock mass in the centre
+        _sym(g, 20, 22, 6, 8, ROCKS)  # and rock pillars on both sides
+        _sym(g, 20, 22, 32, 34, ROCKS)
+        _sym(g, 23, 25, 0, 4, FOREST)
+        _sym(g, 23, 25, 36, 40, FOREST)
+    elif name == "forest maze":
+        # Rock walls with gaps at alternate ends force a zig-zag through woods.
+        _sym(g, 21, 23, 0, 28, ROCKS)  # first wall, open at the bottom
+        g[29:31, 12:40] = ROCKS  # central wall, open at the top
+        _sym(g, 23, 29, 28, 40, FOREST)  # the slow way round the first wall
+        _sym(g, 23, 29, 0, 12, FOREST)
+        _sym(g, 25, 29, 12, 28, FOREST)
+    elif name == "island":
+        g[22:38, 8:32] = RIVER  # a river ring...
+        g[24:36, 10:30] = PLAIN  # ...around an island
+        g[22:24, 19:21] = BRIDGE  # one bridge on each side
+        g[36:38, 19:21] = BRIDGE
+        g[27:33, 14:26] = FOREST  # a wood on the island
+    elif name == "double river":
+        _sym(g, 20, 22, 0, 40, RIVER)  # a river in front of each zone
+        for y0, y1 in ((4, 6), (34, 36)):  # bridges near the edges only
+            _sym(g, 20, 22, y0, y1, BRIDGE)
+        g[26:34, 14:26] = FOREST  # a wood in the middle
     else:
         raise KeyError(f"unknown map {name!r}")
     assert t.is_symmetric()
     return t
 
 
-MAP_PRESETS = ["open field", "river crossing", "twin woods", "rocky pass", "forest river", "deep forest"]
+MAP_PRESETS = [
+    "open field", "river crossing", "twin woods", "rocky pass", "forest river", "deep forest",
+    "ford", "central rocks", "forest maze", "island", "double river",
+]
