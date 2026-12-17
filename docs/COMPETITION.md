@@ -170,4 +170,4 @@ Each baseline is a full `submission.csv`, scored by the real scorer. The scores 
    - Layout for N units of the type: a compact block centred vertically on y = 20, front column at Blue's zone edge, filled front to back and centre outwards, one unit per cell, skipping river and rock cells, all on MARCH.
 The block is about twice as tall as deep, so it fits in the zone.
    - Binary search on N in 1–125 for a winning N. Winning isn't strictly monotonic in N, so after the search, also try the few sizes just below the result and keep the smallest that wins.
-   - If no N ≤ 125 wins, leave the scenario out (scores 1000, the same as a loss).
+   - If no N ≤ 125 wins, submit the sample army (it loses: 1000). Kaggle wants one row per scenario.
