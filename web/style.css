@@ -182,3 +182,17 @@ kbd { font: 600 0.68rem system-ui, sans-serif; padding: 0 0.3rem; border: 1px so
 #str-0 { background: var(--blue); width: 50%; transition: width 0.2s; }
 #str-1 { background: var(--red); width: 50%; transition: width 0.2s; }
 button.primary { font-size: 0.95rem; }
+
+/* Paste and export dialogs */
+#army-dialog, #export-dialog { width: min(560px, 92vw); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem;
+  background: var(--panel); color: var(--ink); box-shadow: 0 8px 30px rgba(0,0,0,0.2); }
+#army-dialog::backdrop, #export-dialog::backdrop { background: rgba(40,35,25,0.35); }
+#army-dialog h2, #export-dialog h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+#army-dialog .hint, #export-dialog .hint { font-size: 0.8rem; color: var(--muted); line-height: 1.45; margin: 0 0 0.6rem; }
+#army-dialog code, #export-dialog code { font-size: 0.85em; background: #ece8dd; padding: 0 0.25em; border-radius: 3px; }
+#army-text, #export-text { width: 100%; font: 0.85rem ui-monospace, monospace; padding: 0.5rem; border: 1px solid var(--line);
+  border-radius: 6px; resize: vertical; }
+#army-dialog .error, #export-dialog .error { color: var(--red); font-size: 0.82rem; min-height: 1.1em; margin: 0.4rem 0; }
+#army-dialog .buttons, #export-dialog .buttons { justify-content: flex-end; }
+#export-dialog .seg { margin-bottom: 0.5rem; }
+#export-text { white-space: pre; overflow-x: auto; }

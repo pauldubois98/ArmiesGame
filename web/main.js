@@ -358,12 +358,233 @@ $("mirror").onclick = () => {
   refreshPanel();
 };
 $("clear").onclick = () => { if (editable()) { S.armies[S.side] = []; refreshPanel(); } };
+
+// ---------------------------------------------------------- army as text
+// The competition format (docs/COMPETITION.md §3): one T:x:y:O per unit,
+// units separated by ";". x, y are the unit's cell; the unit stands at the
+// cell centre. Parsing matches Deployment.from_string in Python.
+
+const TYPE_LETTERS = "MPSR"; // militia, pikeman, slinger, rider
+const ORDER_CODES = { M: ["march", null], H10: ["hold", 10], H30: ["hold", 30], H: ["hold", null] };
+
+// Returns {units} or {error}. Units come out on `team`'s side: an army
+// written entirely for the other side is mirrored (cell x -> width-1-x).
+function parseArmy(text, team) {
+  const { width: W, height: H, deploy_depth: D } = S.info;
+  text = text.trim();
+  if (!text) return { units: [] };
+  const cells = [];
+  const parts = text.split(";");
+  for (let k = 0; k < parts.length; k++) {
+    const f = parts[k].trim().split(":").map((v) => v.trim());
+    const where = `Unit ${k + 1} (“${parts[k].trim()}”)`;
+    if (f.length !== 4) return { error: `${where}: expected T:x:y:O.` };
+    const [t, x, y, o] = f;
+    if (t.length !== 1 || !TYPE_LETTERS.includes(t)) return { error: `${where}: unknown type “${t}” (use M, P, S or R).` };
+    if (!(o in ORDER_CODES)) return { error: `${where}: unknown order “${o}” (use M, H10, H30 or H).` };
+    if (!/^\d+$/.test(x) || !/^\d+$/.test(y)) return { error: `${where}: x and y must be whole cell numbers.` };
+    cells.push({ k, where, type: TYPE_LETTERS.indexOf(t), ix: +x, iy: +y, order: ORDER_CODES[o] });
+  }
+  const zoneOf = (ix) => (ix < D ? 0 : ix >= W - D && ix < W ? 1 : -1);
+  let mirrored = false;
+  if (cells.length && cells.every((c) => zoneOf(c.ix) === 1 - team)) {
+    for (const c of cells) c.ix = W - 1 - c.ix;
+    mirrored = true;
+  }
+  const seen = new Map();
+  for (const c of cells) {
+    if (zoneOf(c.ix) !== team || c.iy >= H)
+      return { error: `${c.where}: cell (${c.ix}, ${c.iy}) is outside ${team ? "Red" : "Blue"}'s zone (x ${team ? `${W - D}–${W - 1}` : `0–${D - 1}`}, y 0–${H - 1}).` };
+    if (blockedAt(c.ix + 0.5, c.iy + 0.5)) return { error: `${c.where}: cell (${c.ix}, ${c.iy}) is river or rocks.` };
+    const key = c.ix + "," + c.iy;
+    if (seen.has(key)) return { error: `${c.where}: cell (${c.ix}, ${c.iy}) already holds unit ${seen.get(key) + 1}.` };
+    seen.set(key, c.k);
+  }
+  const units = cells.map((c) => ({ type: c.type, x: c.ix + 0.5, y: c.iy + 0.5, order: c.order[0], holdTime: c.order[1] }));
+  return { units, mirrored };
+}
+
+// A whole battle as text: "map: rows/…" (or a preset map's name),
+// "blue: army", "red: army"; "#" starts a comment line.
+const BATTLE_LINE = /^\s*(map|blue|red)\s*:(.*)$/i;
+
+function parseBattle(text) {
+  const { width: W, height: H } = S.info;
+  const got = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const m = line.match(BATTLE_LINE);
+    if (!m) return { error: `Unexpected line “${line.trim().slice(0, 40)}”: use map:, blue: or red:.` };
+    got[m[1].toLowerCase()] = m[2].trim();
+  }
+  let rows = null;
+  if ("map" in got) {
+    const name = Object.keys(S.mapRows).find((n) => n.toLowerCase() === got.map.toLowerCase());
+    if (name) rows = S.mapRows[name];
+    else {
+      rows = got.map.split("/").map((r) => r.trim());
+      if (rows.length !== H || rows.some((r) => r.length !== W || !/^[0-4]+$/.test(r)))
+        return { error: `map: expected ${H} rows of ${W} digits 0–4 separated by “/”, or a preset map's name.` };
+    }
+  }
+  // Check the armies against the new map before changing anything.
+  const old = S.terrain;
+  if (rows) { S.terrain = new Uint8Array(W * H); rows.forEach((r, iy) => { for (let ix = 0; ix < W; ix++) S.terrain[ix * H + iy] = +r[ix]; }); }
+  const armies = {};
+  try {
+    for (const [key, team] of [["blue", 0], ["red", 1]]) {
+      if (!(key in got)) continue;
+      const r = parseArmy(got[key], team);
+      if (r.error) return { error: `${key}: ${r.error}` };
+      armies[team] = r.units;
+    }
+  } finally {
+    S.terrain = old;
+  }
+  return { rows, armies };
+}
+
+$("paste-army").onclick = () => {
+  if (!editable()) return;
+  $("army-load").textContent = `Load onto ${S.side ? "Red" : "Blue"}`;
+  $("army-error").textContent = "";
+  $("army-dialog").showModal();
+  $("army-text").focus();
+};
+$("army-text").oninput = () => {
+  $("army-error").textContent = "";
+  $("army-load").textContent = BATTLE_LINE.test($("army-text").value.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith("#")) || "")
+    ? "Load battle" : `Load onto ${S.side ? "Red" : "Blue"}`;
+};
+$("army-load").onclick = (e) => {
+  const text = $("army-text").value;
+  const firstLine = text.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith("#")) || "";
+  if (BATTLE_LINE.test(firstLine)) {
+    const r = parseBattle(text);
+    if (r.error) { e.preventDefault(); $("army-error").textContent = r.error; return; }
+    if (r.rows) setTerrainRows(r.rows);
+    for (const t of [0, 1]) if (r.armies[t]) S.armies[t] = r.armies[t];
+    refreshPanel();
+    setStatus("Battle loaded" + (r.rows ? ": map" : ":") + [0, 1].filter((t) => r.armies[t]).map((t) => (t ? " red" : " blue")).join(",") + ".");
+    return;
+  }
+  const r = parseArmy(text, S.side);
+  if (r.error) { e.preventDefault(); $("army-error").textContent = r.error; return; }
+  S.armies[S.side] = r.units;
+  refreshPanel();
+  setStatus(`Loaded ${r.units.length} unit${r.units.length === 1 ? "" : "s"} onto ${S.side ? "Red" : "Blue"}` +
+    (r.mirrored ? " (mirrored from the other side)" : "") + ".");
+};
+
+// ----------------------------------------------------------------- export
+
+// An army in the text format. Units go to their cell (the text has no finer
+// positions); notes say what couldn't be kept exactly.
+function armyToText(army, notes, label) {
+  const codes = [];
+  const seen = new Set();
+  let moved = 0, shared = 0, retimed = 0;
+  for (const u of army) {
+    const ix = cellX(u.x), iy = Math.floor(u.y);
+    if (Math.abs(u.x - (ix + 0.5)) > 1e-9 || Math.abs(u.y - (iy + 0.5)) > 1e-9) moved++;
+    if (seen.has(ix + "," + iy)) shared++;
+    seen.add(ix + "," + iy);
+    let o = "M";
+    if (u.order === "hold") {
+      if (u.holdTime == null) o = "H";
+      else {
+        o = u.holdTime <= 20 ? "H10" : "H30";
+        if (u.holdTime !== 10 && u.holdTime !== 30) retimed++;
+      }
+    }
+    codes.push(`${TYPE_LETTERS[u.type]}:${ix}:${iy}:${o}`);
+  }
+  if (moved) notes.push(`${label}: ${moved} unit${moved > 1 ? "s" : ""} not at a cell centre, written as ${moved > 1 ? "their cells" : "its cell"}.`);
+  if (shared) notes.push(`${label}: ${shared} unit${shared > 1 ? "s share a cell" : " shares a cell"} with another (not allowed in the competition).`);
+  if (retimed) notes.push(`${label}: ${retimed} hold time${retimed > 1 ? "s" : ""} other than 10 s, 30 s or forever, written as the nearest of 10 s / 30 s.`);
+  return codes.join(";");
+}
+
+function presetMapName(rows) {
+  const key = rows.join("/");
+  return Object.keys(S.mapRows).find((n) => S.mapRows[n].join("/") === key) || null;
+}
+
+function exportText(notes) {
+  const rows = terrainRows();
+  const name = presetMapName(rows);
+  return [
+    `# ArmiesGame battle${name ? ` on "${name}"` : ""}: paste it into "Paste…" to load it back.`,
+    `map: ${rows.join("/")}`,
+    `blue: ${armyToText(S.armies[0], notes, "Blue")}`,
+    `red: ${armyToText(S.armies[1], notes, "Red")}`,
+    "",
+  ].join("\n");
+}
+
+function exportPython() {
+  const rows = terrainRows();
+  const name = presetMapName(rows);
+  const U = S.info.units;
+  const unitLine = (u) => {
+    const hold = u.order === "hold" ? (u.holdTime == null ? "None" : String(u.holdTime)) : "None";
+    return `    ("${U[u.type].name}", ${u.x}, ${u.y}, "${u.order}", ${hold}),`;
+  };
+  const army = (list) => (list.length ? `Deployment.from_units([\n${list.map(unitLine).join("\n")}\n])` : "Deployment()");
+  const terrain = name
+    ? `terrain = map_preset("${name}")`
+    : `terrain = Terrain.from_rows([  # top row first; 0 plain, 1 forest, 2 river, 3 bridge, 4 rocks\n${rows.map((r) => `    "${r}",`).join("\n")}\n])`;
+  return `"""ArmiesGame battle exported from the website. Run: uv run python battle.py"""
+from armiesgame.sim import Battle, Deployment, Terrain, map_preset
+
+${terrain}
+
+# (type, x, y, order, hold seconds; None = hold forever), in arena coordinates.
+blue = ${army(S.armies[0])}
+red = ${army(S.armies[1])}
+
+result = Battle(blue, red, terrain=terrain).run()
+print(result.to_json(indent=2))
+`;
+}
+
+const EXPORT_FORMATS = {
+  text: { file: "battle.txt", hint: "The map and both armies in the competition text format; paste it back with “Paste…”.", make: exportText },
+  python: { file: "battle.py", hint: "A Python script that runs this battle with the armiesgame package (exact positions and hold times).", make: () => exportPython() },
+};
+let exportFormat = "text";
+
+function refreshExport() {
+  const notes = [];
+  const f = EXPORT_FORMATS[exportFormat];
+  $("export-text").value = f.make(notes);
+  $("export-hint").textContent = f.hint;
+  $("export-notes").textContent = notes.join(" ");
+  for (const b of $("export-seg").children) b.classList.toggle("on", b.dataset.format === exportFormat);
+}
+
+$("export").onclick = () => { refreshExport(); $("export-dialog").showModal(); };
+$("export-seg").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (b) { exportFormat = b.dataset.format; refreshExport(); }
+};
+$("export-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("export-text").value); $("export-copy").textContent = "Copied ✓"; }
+  catch { $("export-text").select(); document.execCommand("copy"); $("export-copy").textContent = "Copied ✓"; }
+  setTimeout(() => { $("export-copy").textContent = "Copy"; }, 1500);
+};
+$("export-download").onclick = () => {
+  const url = URL.createObjectURL(new Blob([$("export-text").value], { type: "text/plain" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: EXPORT_FORMATS[exportFormat].file });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 $("start").onclick = () => startBattle();
 $("pause").onclick = () => { S.paused = !S.paused; $("pause").textContent = S.paused ? "Resume" : "Pause"; };
 $("reset").onclick = () => enterDeploy();
 
 window.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName) || $("army-dialog").open || $("export-dialog").open) return;
   if (e.key >= "1" && e.key <= String(S.info?.units.length ?? 0)) selectUnit(+e.key - 1);
   else if (e.key === "m") { S.order = "march"; setOrder("march"); refreshHoldRow(); }
   else if (e.key === "h") { S.order = "hold"; setOrder("hold"); refreshHoldRow(); }
@@ -403,7 +624,7 @@ function refreshPanel() {
   $("start").disabled = !canFight;
   $("pause").disabled = S.phase !== "battle";
   $("reset").disabled = S.phase === "deploy" || S.phase === "loading";
-  for (const id of ["random-army", "mirror", "clear", "mirror-map", "clear-map"]) $(id).disabled = !editable();
+  for (const id of ["random-army", "mirror", "clear", "paste-army", "mirror-map", "clear-map"]) $(id).disabled = !editable();
   document.querySelectorAll(".preset-btn, .map-btn").forEach((b) => { b.disabled = !editable(); });
 }
 

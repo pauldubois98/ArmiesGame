@@ -64,6 +64,8 @@
             <button id="random-army" title="A random army within the budget">🎲 Random</button>
             <button id="mirror" title="Copy this side's army, mirrored, onto the other side">⇄ Copy to other side</button>
             <button id="clear" title="Remove every unit on this side">✕ Clear</button>
+            <button id="paste-army" title="Load an army (or a whole battle: map + both armies) from text">📋 Paste…</button>
+            <button id="export" title="The map and both armies as text, or as a Python script">⇪ Export…</button>
           </div>
         </section>
 
@@ -129,6 +131,43 @@
     </div>
 
   </main>
+
+  <dialog id="army-dialog" aria-labelledby="army-dialog-title">
+    <form method="dialog">
+      <h2 id="army-dialog-title">Paste an army or a battle</h2>
+      <p class="hint"><b>An army</b>, loaded onto the side being edited: one <code>T:x:y:O</code> per unit,
+        separated by <code>;</code> (the competition format). <b>T</b>: M militia, P pikeman, S slinger,
+        R rider. <b>x</b>, <b>y</b>: the unit's cell (whole numbers; Blue x 0–17, Red x 42–59, y 0–39).
+        <b>O</b>: M march, H10 / H30 hold 10 / 30 s then march, H hold forever. An army written for the
+        other side is mirrored onto this one.<br>
+        <b>A battle</b> (what Export gives): lines <code>map: …</code>, <code>blue: …</code>,
+        <code>red: …</code>; the map is 40 rows of 60 digits separated by <code>/</code>, or a preset map's name.</p>
+      <textarea id="army-text" rows="6" spellcheck="false" placeholder="R:14:10:M;S:8:14:H10;P:12:20:H"></textarea>
+      <p id="army-error" class="error" role="alert"></p>
+      <div class="buttons">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button id="army-load" class="primary" value="load">Load</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export-dialog" aria-labelledby="export-dialog-title">
+    <form method="dialog">
+      <h2 id="export-dialog-title">Export the map and both armies</h2>
+      <div class="seg" id="export-seg">
+        <button type="button" data-format="text" class="on">Text</button>
+        <button type="button" data-format="python">Python script</button>
+      </div>
+      <p class="hint" id="export-hint"></p>
+      <textarea id="export-text" rows="12" spellcheck="false" readonly></textarea>
+      <p id="export-notes" class="error" role="status"></p>
+      <div class="buttons">
+        <button type="button" id="export-copy">Copy</button>
+        <button type="button" id="export-download">Download</button>
+        <button value="close" class="primary">Close</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="shared.js"></script>
   <script src="main.js"></script>
