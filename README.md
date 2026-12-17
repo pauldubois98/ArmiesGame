@@ -2,21 +2,30 @@
 
 A 2D auto-battler: buy units, place them on your side of the field, give each
 one a **MARCH** or **HOLD** order, then watch the battle play out. The rules
-live in one deterministic simulation used by the web game and, later, by AI
-training.
+live in one deterministic simulation, written in Rust (float32), used by the
+web game (compiled to WebAssembly) and by Python (tools, tests, AI training).
+Both builds give bit-identical battles.
 
 ## Layout
 
 ```
+rust/
+  core/    the simulation: rules.rs, terrain.rs (cells, Dijkstra distance
+           and flow fields), battle.rs (tick loop)
+  py/      Python bindings (PyO3): armiesgame._core
+  wasm/    browser bindings (wasm-bindgen) -> web/pkg
+  build-web.sh   rebuilds web/pkg and web/data.json
 src/armiesgame/
-  sim/     the rules: units.py (stats, counters), battle.py (tick loop),
-           terrain.py (map, terrain effects, flow-field paths),
-           deployment.py, formations.py (presets), config.py
-  tools/   runner.py (parallel batches), bench.py, balance.py
-  web_bridge.py   JSON/array API the browser calls
+  sim/     the rule numbers: units.py (stats, counters), terrain.py (map,
+           terrain effects, preset maps), config.py; battle.py (Python face
+           of the Rust battle); deployment.py, formations.py (presets)
+  tools/   runner.py (parallel batches), bench.py, balance.py, webdata.py
+  web_bridge.py   JSON API used to write web/data.json
 web/       index.html, main.js (editor, playback, drawing), style.css,
-           sim-worker.js (runs the Python simulation via Pyodide in a Web Worker)
+           sim-worker.js (runs the WebAssembly simulation in a Web Worker),
+           pkg/ (built WebAssembly), data.json (rules, presets, maps)
 tests/
+docs/COMPETITION.md   Kaggle competition spec (draft)
 ```
 
 ## Units
@@ -57,11 +66,11 @@ or rocks, they follow a distance map (flow field, updated every 1.5 s) to
 the nearest reachable enemy, e.g. over a bridge. With no way across, they walk
 up to the obstacle (slingers can then shoot over it), and if nothing can
 happen any more the battle ends as a draw. Units can't be placed on rivers or
-rocks. Obstacles make a step about 1.6× slower.
+rocks.
 
-Preset maps: open field, river crossing, twin woods, rocky pass, forest river
-and deep forest (a wood across the whole middle with two paths, a central
-clearing and wooded corners).
+Eleven hand-made symmetric maps: open field, river crossing, twin woods,
+rocky pass, forest river, deep forest, ford, central rocks, forest maze,
+island and double river.
 
 ## Play in the browser
 
@@ -69,19 +78,17 @@ clearing and wooded corners).
 uv run armiesgame          # serves the repo, open http://127.0.0.1:8000/web/
 ```
 
-A Web Worker loads Pyodide (Python 3.14 + numpy, from the jsDelivr CDN) and
-the same `src/armiesgame` files the tests use, so the browser and Python can't
-disagree about the rules. No build step. The worker computes each battle ahead
+A Web Worker loads the simulation compiled to WebAssembly (`web/pkg`, 92 KB)
+and `web/data.json` (the rule numbers, presets and maps, written from the
+Python package), so the browser and Python can't disagree about the rules.
+Both are committed, so serving the page needs no build. The worker computes each battle ahead
 as fast as it can and streams a snapshot every 2 ticks; the page replays them
 at the chosen speed and interpolates, so drawing never slows the simulation.
 Playback starts after a ~0.15 s head start; 16× then runs at full speed on
 every preset map with the largest preset armies.
 
-Loading: a first visit downloads ~9 MB from the CDN (Python runtime 3.4 MB,
-standard library 2.5 MB, numpy 2.9 MB); after that the browser cache serves
-them and startup takes ~1.5 s, almost all of it Python booting in WebAssembly.
-The console logs a breakdown (`[armies] ready …`). The Pyodide version is set
-in `web/sim-worker.js`.
+The page is ready about 0.15 s after loading (the console logs
+`[armies] ready …`).
 
 - The two side cards at the top pick the side you edit (Tab) and show each
   side's budget as a bar. The left panel has two tabs: **Army** and **Map**.
@@ -107,8 +114,12 @@ in `web/sim-worker.js`.
 
 ## Commands
 
+Needs Rust (rustup) besides uv: `uv sync` builds the Rust extension with
+maturin, and rebuilds it when files under `rust/` change.
+
 ```bash
-uv run pytest                                  # tests
+uv run pytest                                  # tests (incl. native vs WebAssembly, needs node)
+rust/build-web.sh                              # rebuild web/pkg + web/data.json (needs wasm-pack)
 uv run python -m armiesgame.tools.balance     # win-rate matrix, side bias, presets
 uv run python -m armiesgame.tools.bench       # battles per second
 ```

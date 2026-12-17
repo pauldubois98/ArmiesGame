@@ -1,0 +1,7 @@
+[package]
+name = "armies-core"
+version = "0.1.0"
+edition = "2021"
+description = "ArmiesGame battle simulation (float32, deterministic, mirror-exact)"
+
+[dependencies]

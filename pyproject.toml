@@ -15,8 +15,20 @@ dependencies = [
 armiesgame = "armiesgame:main"
 
 [build-system]
-requires = ["uv_build>=0.13.0,<0.14.0"]
-build-backend = "uv_build"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+# The simulation core is Rust (rust/core), built into armiesgame._core.
+[tool.maturin]
+python-source = "src"
+module-name = "armiesgame._core"
+manifest-path = "rust/py/Cargo.toml"
+features = ["pyo3/extension-module"]
+profile = "release"
+
+[tool.uv]
+# Rebuild the extension when the Rust sources change.
+cache-keys = [{ file = "pyproject.toml" }, { file = "rust/**/Cargo.toml" }, { file = "rust/**/*.rs" }]
 
 [dependency-groups]
 dev = [

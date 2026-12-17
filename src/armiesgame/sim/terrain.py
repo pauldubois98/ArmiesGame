@@ -10,9 +10,9 @@ Cell types
 
 Units walk straight at their target. When the straight line crosses an
 impassable cell, they follow a distance map ("flow field") to the nearest
-enemy around the obstacle instead.
-
-Everything here keeps the battle exactly mirror-symmetric when the map is.
+enemy around the obstacle instead. The battle itself runs in Rust
+(rust/core/src/terrain.rs); this module holds the map, its effects on
+units, the preset maps, and a numpy distance field for map checks.
 """
 
 from __future__ import annotations
@@ -46,11 +46,10 @@ DEALT_MULT[FOREST, RIDER] = 0.6  # no room to charge
 RANGED_TAKEN_MULT = np.ones(NUM_TERRAINS)
 RANGED_TAKEN_MULT[FOREST] = 0.5  # cover
 
-# Flow-field step costs. Halves keep every distance an exact binary fraction.
+# Path step costs (rust/core uses the same, doubled to integers).
 _PATH_COST = np.array([2.0, 3.0, np.inf, 2.0, np.inf])  # per orthogonal step into the cell
 _DIAG = 1.5  # a diagonal step costs 1.5× an orthogonal one
 _BIG = float(2**20)  # stands in for an impassable cell inside the sweeps
-_NEIGHBOURS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
 
 
 @dataclass
@@ -129,16 +128,6 @@ class Terrain:
         ix, iy = self.cells(cpos, inside)
         return self._impassable[ix, iy]
 
-    def line_blocked(self, a: np.ndarray, b: np.ndarray, step: float = 0.5) -> np.ndarray:
-        """For each pair of rows a[i] → b[i], does the segment cross an impassable cell?"""
-        if not len(a):
-            return np.zeros(0, dtype=bool)
-        length = np.sqrt(((b - a) ** 2).sum(1))
-        k = int(np.ceil(length.max() / step)) + 1
-        t = np.linspace(0.0, 1.0, k + 1)[None, :, None]
-        pts = a[:, None, :] + (b - a)[:, None, :] * t
-        return self.blocked(pts, inside=True).any(axis=1)  # segments between bodies stay in the arena
-
     # ------------------------------------------------------------- flow field
 
     def _lines(self):
@@ -203,33 +192,6 @@ class Terrain:
             if np.array_equal(before, D):
                 out = D[:, :-1].reshape(-1, w, h)
                 return out if batch else out[0]
-
-    def flow_directions(self, D: np.ndarray) -> np.ndarray:
-        """Unit direction downhill on distance field D for every cell, (..., W, H, 2); zero if stuck.
-
-        Each neighbour pulls in proportion to how much closer it is. Left and
-        right pulls are summed separately and in the same order so the result
-        is exactly mirror-symmetric.
-        """
-        w, h = D.shape[-2:]
-        Dp = np.full(D.shape[:-2] + (w + 2, h + 2), np.inf)
-        Dp[..., 1:-1, 1:-1] = D
-        ok = np.isfinite(D)
-
-        def gain(dx, dy):
-            nb = Dp[..., 1 + dx:w + 1 + dx, 1 + dy:h + 1 + dy]
-            fine = ok & np.isfinite(nb)
-            g = np.maximum(np.where(fine, D - np.where(fine, nb, 0.0), 0.0), 0.0)
-            return g * (np.sqrt(0.5) if dx and dy else 1.0)
-
-        g = {(dx, dy): gain(dx, dy) for dx, dy in _NEIGHBOURS}
-        right = (g[1, -1] + g[1, 1]) + g[1, 0]
-        left = (g[-1, -1] + g[-1, 1]) + g[-1, 0]
-        down = (g[-1, 1] + g[1, 1]) + g[0, 1]
-        up = (g[-1, -1] + g[1, -1]) + g[0, -1]
-        v = np.stack([right - left, down - up], axis=-1)
-        n = np.sqrt((v**2).sum(-1))[..., None]
-        return np.where(n > 0, v / np.maximum(n, 1e-12), 0.0)
 
 
 # ---------------------------------------------------------------- presets

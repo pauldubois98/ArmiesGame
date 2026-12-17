@@ -103,35 +103,33 @@ Red armies in the scenarios follow the same rules on their side (columns
 ## 5. Scoring script (Kaggle metric notebook)
 
 - Python, no internet, **30-minute limit** (Kaggle's documented default for
-  custom metrics). The simulator code is embedded in the notebook (or attached
-  as a dataset), with the same pinned numpy version as the published package.
+  custom metrics). The simulator (the `armiesgame` wheel for Kaggle's
+  Linux, with its Rust extension) is attached as a dataset.
 - For each row: parse and validate, run the battle, score, then sum per
   `Usage`.
 - **Time guard:** the script tracks elapsed time. If it nears the limit,
   every scenario not yet scored gets 1000, so the script never crashes or
   times out.
 
-### Risk: worst-case scoring time (launch blocker until measured)
-- **Typical submissions:** budget-60-sized battles take about 0.1–0.2 s, so
-  1,000 battles take 2–4 minutes.
-- **Worst case:** 125 Blue + up to 120 Red units is about 1.3 ms per tick
-  (estimated). A long battle of 1,000–2,400 ticks then takes about 1.3–3 s,
-  and **1,000 of them take 22–52 minutes, over the limit.**
-- **Mitigations, in order:**
-  1. Measure on Kaggle's hardware with a deliberately worst-case submission:
-     125 units everywhere, armies that fight for as long as possible.
-  2. Speed up the simulator (retarget every few ticks, grid-based
-     neighbour search). A 2× gain is likely enough.
-  3. Use several processes in the metric, if Kaggle's metric environment
-     allows it (**TODO**: check how many CPUs it has).
-  4. Ask Kaggle for a longer metric limit (one competition got 60 minutes).
-- The time guard stays as a last resort, but it must not be what decides
-  scores in practice.
+### Scoring time (measured on the dev machine, one process)
+The simulator is Rust, float32. With Red armies of 40–120
+points on the 11 maps:
+- mirror + 1 unit: about 18 s per 1,000 battles;
+- 125 militia, march: about 35 s; 125 slingers, hold: about 52 s;
+- 125 pikemen, hold forever (the slowest found): about 76 s.
+
+The numpy version took 4–9 minutes for the same sets. Even a battle that
+lasts the full 2,400 ticks with 245 units takes about 0.2 s, so a whole
+submission of such battles stays under 4 minutes. **TODO:** confirm on
+Kaggle's hardware. The time guard stays as a last resort.
 
 ## 6. Simulator package and rules
 
-- Published as a versioned pip package (`armiesgame==X.Y.Z`) plus the source,
-  with numpy pinned to the version the scorer uses.
+- Published as a versioned pip package (`armiesgame==X.Y.Z`) with prebuilt
+  wheels for Linux, macOS and Windows (Rust extension, abi3), plus the
+  source. The rules are float32 IEEE arithmetic with a fixed operation order
+  and no fused multiply-add, so results are the same everywhere; the test
+  suite already checks native against WebAssembly bit for bit.
 - **The host may update the rules during the competition.** If so: new
   package version, the scorer is updated, **all submissions are rescored**,
   and participants are told. The competition rules page must say this from
@@ -239,8 +237,7 @@ scores go into a table here, to calibrate the leaderboard.
 2. **Closed test:** try to break the rules. Run searches for exploits:
    edge glitches, deadlock farming, kiting, stacking along cell boundaries.
    Fix what is found, then freeze version 1.0.
-3. **Measure the worst-case scoring time on Kaggle** (§5) and apply the
-   mitigations until it fits with a safety margin.
+3. **Confirm the worst-case scoring time on Kaggle** (§5).
 4. Cross-platform determinism check (§6).
 5. Score all baselines and record them in §9.
 6. Write the competition pages: overview, evaluation (§2), data (§3–4),

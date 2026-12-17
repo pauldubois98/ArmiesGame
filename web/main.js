@@ -1,5 +1,6 @@
-// Armies web client. The rules run in Python (Pyodide) from ../src/armiesgame;
-// this file handles deployment editing, rendering and the frame loop only.
+// Armies web client. The rules run in sim-worker.js (the Rust simulation
+// compiled to WebAssembly); this file handles deployment editing, rendering
+// and the frame loop only.
 
 // Terrain ids match sim/terrain.py: plain, forest, river, bridge, rocks.
 const TERRAIN_COLORS = ["#dfe4cc", "#7fa060", "#6fa3cf", "#b08a5a", "#9a958c"];

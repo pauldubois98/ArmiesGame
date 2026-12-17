@@ -73,8 +73,8 @@ def test_forest_slows_riders_more_than_militia():
             for _ in range(20):
                 b.step()
             dist[kind, terrain is None] = b.pos[0, 0] - x0
-    assert dist[RIDER, False] / dist[RIDER, True] == pytest.approx(0.45)
-    assert dist[MILITIA, False] / dist[MILITIA, True] == pytest.approx(0.8)
+    assert dist[RIDER, False] / dist[RIDER, True] == pytest.approx(0.45, rel=1e-4)  # float32
+    assert dist[MILITIA, False] / dist[MILITIA, True] == pytest.approx(0.8, rel=1e-4)
 
 
 def test_forest_gives_cover_from_projectiles():

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Armies</title>
   <link rel="stylesheet" href="style.css">
-  <!-- Python (Pyodide + numpy) runs in web/sim-worker.js, off the main thread. -->
+  <!-- The simulation (Rust → WebAssembly) runs in web/sim-worker.js, off the main thread. -->
 </head>
 <body>
   <header>
     <h1>Armies</h1>
-    <span id="status">Loading Python…</span>
+    <span id="status">Loading…</span>
     <button id="stats-toggle" aria-expanded="true" aria-controls="stats">Unit stats</button>
   </header>
 

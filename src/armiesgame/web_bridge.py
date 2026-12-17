@@ -1,5 +1,6 @@
-"""Thin API for the browser (Pyodide). Everything crosses the boundary as
-JSON strings or flat float32 numpy arrays, so the JS side stays simple."""
+"""JSON-friendly API over the game, as the page sees it. The page itself runs
+the WebAssembly build of the simulation; `tools.webdata` uses this module to
+write web/data.json (rules, info, presets, maps) for it."""
 
 from __future__ import annotations
 
@@ -56,7 +57,6 @@ class Session:
         red = Deployment.from_units(json.loads(red_json))
         terrain = Terrain.from_rows(json.loads(terrain_json)) if terrain_json else None
         self.battle = Battle(blue, red, config=self.config, terrain=terrain)
-        self.stall_tick = None  # tick at which the stalemate breaker fired
 
     def presets(self) -> str:
         """Every preset army for both sides: {name: [blue units, red units]}."""
@@ -76,19 +76,7 @@ class Session:
         Battle.snapshot), then the projectiles (p × 3 floats). Returns one flat
         float32 array.
         """
-        b = self.battle
-        parts = []
-        for _ in range(int(k)):
-            if b.done:
-                break
-            was_broken = b.stall_broken
-            b.step()
-            if b.stall_broken and not was_broken:
-                self.stall_tick = b.tick
-            if b.tick % every == 0 or b.done:
-                proj = b.projectile_snapshot()
-                parts += [np.array([b.tick, len(proj)], dtype=np.float32), b.snapshot().ravel(), proj.ravel()]
-        return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+        return self.battle.run_chunk(k, every)
 
     def step(self, n: int = 1) -> None:
         for _ in range(int(n)):
@@ -106,7 +94,7 @@ class Session:
         return json.dumps({
             "tick": b.tick, "seconds": b.tick * self.config.dt, "done": b.done,
             "winner": r.winner, "survivors": r.survivors, "stall_broken": b.stall_broken,
-            "stall_tick": getattr(self, "stall_tick", None), "units": b.n,
+            "stall_tick": b.stall_tick, "units": b.n,
             "initial_value": r.initial_value, "remaining_value": r.remaining_value,
         })
 

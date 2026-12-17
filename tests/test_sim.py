@@ -45,10 +45,10 @@ def test_random_mirror_matches_always_draw():
 
 
 def test_units_on_the_same_spot_separate():
-    stacked = Deployment.from_units([("pikeman", 10, MID), ("pikeman", 10, MID)])
+    # On HOLD, so only separation moves them.
+    stacked = Deployment.from_units([("pikeman", 10, MID, "hold"), ("pikeman", 10, MID, "hold")])
     far = block(MILITIA, 1, 5, MID, 1, HOLD).mirrored(C.width)
     b = Battle(stacked, far, config=BattleConfig(stall_seconds=0))
-    b.order[:2] = HOLD  # stay put so only separation moves them
     for _ in range(40):
         b.step()
     assert np.linalg.norm(b.pos[0] - b.pos[1]) > 0.5
