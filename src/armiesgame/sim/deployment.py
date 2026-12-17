@@ -6,6 +6,7 @@ belongs to. Coordinates are absolute arena coordinates.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
@@ -15,6 +16,13 @@ from .config import BLUE, HOLD, MARCH, BattleConfig
 from .units import COST, NUM_TYPES, UNIT_TYPES, type_id
 
 ORDER_NAMES = ("march", "hold")
+
+# Army strings (the competition CSV format, docs/COMPETITION.md §3): units
+# separated by ";", each "T:x:y:O". T is a unit letter; O is one of the four
+# orders: M march, H10 / H30 hold 10 / 30 s then march, H hold forever.
+TYPE_LETTERS = "MPSR"  # militia, pikeman, slinger, rider (UNIT_TYPES order)
+ORDER_CODES = {"M": (MARCH, np.inf), "H10": (HOLD, 10.0), "H30": (HOLD, 30.0), "H": (HOLD, np.inf)}
+_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
 
 
 def order_id(o: int | str) -> int:
@@ -71,6 +79,52 @@ class Deployment:
             holds.append(np.inf if h is None else float(h))
         return cls(np.array(types, dtype=np.int64), np.array(xy).reshape(-1, 2),
                    np.array(orders, dtype=np.int64), np.array(holds, dtype=np.float64))
+
+    @classmethod
+    def from_string(cls, text: str) -> Deployment:
+        """Parse an army string such as "P:44.50:20.50:M;S:47.50:18.50:H30".
+
+        Coordinates are rounded to 2 decimals. An empty string is an empty
+        army. Raises ValueError on anything malformed: an unknown type or
+        order, a bad number, or an empty unit between separators.
+        """
+        text = text.strip()
+        if not text:
+            return cls()
+        types, xy, orders, holds = [], [], [], []
+        for k, unit in enumerate(text.split(";")):
+            parts = unit.strip().split(":")
+            if len(parts) != 4:
+                raise ValueError(f"unit {k}: expected T:x:y:O, got {unit!r}")
+            t, x, y, o = (p.strip() for p in parts)
+            if len(t) != 1 or t not in TYPE_LETTERS:
+                raise ValueError(f"unit {k}: unknown type {t!r} (use one of {', '.join(TYPE_LETTERS)})")
+            if o not in ORDER_CODES:
+                raise ValueError(f"unit {k}: unknown order {o!r} (use one of {', '.join(ORDER_CODES)})")
+            for v in (x, y):
+                if not _NUMBER.fullmatch(v):
+                    raise ValueError(f"unit {k}: bad number {v!r}")
+            types.append(TYPE_LETTERS.index(t))
+            xy.append((round(float(x), 2), round(float(y), 2)))
+            order, hold = ORDER_CODES[o]
+            orders.append(order)
+            holds.append(hold)
+        return cls(np.array(types, dtype=np.int64), np.array(xy, dtype=np.float64).reshape(-1, 2),
+                   np.array(orders, dtype=np.int64), np.array(holds, dtype=np.float64))
+
+    def to_string(self) -> str:
+        """The army string for this deployment (coordinates to 2 decimals).
+
+        Raises ValueError if a HOLD unit has a hold time other than 10 s, 30 s
+        or forever, which the format can't express."""
+        codes = {(order, hold): code for code, (order, hold) in ORDER_CODES.items()}
+        out = []
+        for t, (x, y), o, h in zip(self.types, self.xy, self.orders, self.hold_times):
+            key = (MARCH, np.inf) if o == MARCH else (HOLD, float(h))
+            if key not in codes:
+                raise ValueError(f"hold time {h} s can't be written: only 10, 30 or forever")
+            out.append(f"{TYPE_LETTERS[t]}:{x:.2f}:{y:.2f}:{codes[key]}")
+        return ";".join(out)
 
     def to_units(self) -> list[dict]:
         """JSON-friendly; hold_time is null for "forever" (JSON has no infinity)."""

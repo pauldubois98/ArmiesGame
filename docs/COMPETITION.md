@@ -66,6 +66,8 @@ scenario_id,map_id,red_army
   - `H30` hold 30 s, then march,
   - `H` hold forever.
 - An empty string is an empty army.
+- In the package: `Deployment.from_string(text)` parses this format
+  (ValueError if malformed) and `deployment.to_string()` writes it.
 
 ### `sample_submission.csv`
 ```

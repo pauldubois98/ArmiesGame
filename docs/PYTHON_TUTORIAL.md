@@ -65,6 +65,11 @@ random 60-point armies beat the shield wall 154/500 times (4.30 s)
 
 ## Good to know
 
+- **Army strings:** armies can be read from and written to the competition
+  CSV format (`T:x:y:O` units separated by `;`, see
+  [COMPETITION.md](COMPETITION.md) §3):
+  `Deployment.from_string("R:14:10:M;S:8:14:H10")` and `army.to_string()`.
+
 - **Same result every time:** battles have no randomness, so the same armies
   on the same map always end the same way.
 - **Arrays are copies:** `b.pos`, `b.hp`, `b.alive` and `b.order` give you
