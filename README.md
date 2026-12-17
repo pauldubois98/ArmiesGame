@@ -70,3 +70,6 @@ each other out). `result.to_dict()` gives the same as a Python dict.
 
 **Parallel runs:** for several CPU cores, use `armiesgame.tools.runner.run_many`.
 It runs the battles across worker processes.
+
+Score a submission locally, exactly as Kaggle does:
+`uv run python -m armiesgame.competition scenarios.csv submission.csv`.
