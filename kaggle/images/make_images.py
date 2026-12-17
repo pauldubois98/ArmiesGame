@@ -194,9 +194,6 @@ def card_c() -> str:
     b += block("R", 54.5, 7.5, 1, 4, 1, s=2.0, gap=2.7)
     b += block("S", 41, 23.5, 3, 1, 1, s=2.0, gap=2.6)
     b.append(shot(6, 9, 45, 11, 0, 0.55).replace('stroke-width="0.07"', 'stroke-width="0.12"'))
-    b.append(f'<rect x="17.8" y="11" width="24.4" height="8.6" rx="1" fill="{INK}" opacity="0.92"/>')
-    b.append(text(30, 16.0, "ARMIESGAME", 2.6, CREAM, 800, "middle", 'letter-spacing="0.25"'))
-    b.append(text(30, 18.4, "the cheapest army that still wins", 1.1, "#d8d2c4", 400, "middle"))
     return svg(1120, 560, W, H, b)
 
 
