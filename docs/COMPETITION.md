@@ -171,3 +171,4 @@ Each baseline is a full `submission.csv`, scored by the real scorer. The scores 
 The block is about twice as tall as deep, so it fits in the zone.
    - Binary search on N in 1–125 for a winning N. Winning isn't strictly monotonic in N, so after the search, also try the few sizes just below the result and keep the smallest that wins.
    - If no N ≤ 125 wins, submit the sample army (it loses: 1000). Kaggle wants one row per scenario.
+4. **Best of the above (7):** for each scenario, the army of whichever baseline above scores best on it (ties go to the earlier one).
