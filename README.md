@@ -28,12 +28,16 @@ Save as `example.py` and run with `uv run python example.py`:
 
 ```python
 """Run ArmiesGame battles from Python. The simulation itself is Rust."""
-from armiesgame.sim import Battle, Deployment, map_preset
+import numpy as np
+
+from armiesgame.sim import RED, Battle, Deployment, map_preset, random_deployment
 
 terrain = map_preset("river crossing")
 
+# Random Red army: spend a budget of 8 on random blocks (seeded, so repeatable).
+red = random_deployment(np.random.default_rng(0), budget=8, team=RED)
+
 # Army from string: one T:x:y:O per unit, x and y are integer cells.
-red = Deployment.from_string("P:44:20:M;S:47:18:H30")
 blue = Deployment.from_string("R:14:10:M;S:8:14:H10")
 
 # Army from a list: (type, x, y, order, hold seconds; None = hold forever).
@@ -54,19 +58,18 @@ Output:
 ```
 R:14:10:M;S:8:14:H10
 {
-  "winner": null,
-  "ticks": 622,
-  "seconds": 31.1,
-  "initial_value": {"blue": 8, "red": 6},
-  "remaining_value": {"blue": 0, "red": 0},
-  "survivors": {"blue": 0, "red": 0},
-  "remaining_hp": {"blue": 0.0, "red": 0.0},
-  "damage_dealt": {"blue": 42.0, "red": 52.5}
+  "winner": "blue",
+  "ticks": 464,
+  "seconds": 23.2,
+  "initial_value": {"blue": 8, "red": 8},
+  "remaining_value": {"blue": 3, "red": 0},
+  "survivors": {"blue": 1, "red": 0},
+  "remaining_hp": {"blue": 10.0, "red": 0.0},
+  "damage_dealt": {"blue": 70.0, "red": 40.0}
 }
 ```
 
-`winner` is `"blue"`, `"red"` or `null` for a draw (here both armies wiped
-each other out). `result.to_dict()` gives the same as a Python dict.
+`winner` is `"blue"`, `"red"` or `null` for a draw (here one Blue slinger survives); `result.to_dict()` gives the same as a Python dict.
 
 **Parallel runs:** for several CPU cores, use `armiesgame.tools.runner.run_many`.
 It runs the battles across worker processes.
