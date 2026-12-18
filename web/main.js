@@ -754,7 +754,7 @@ function placeAround(p) {
   for (const q of pts) {
     if (!inZone(S.side, q.x, q.y, r) || blockedAt(q.x, q.y)) continue;
     if (S.budget > 0 && cost(S.side) + S.info.units[type].cost > S.budget) {
-      setStatus(`Budget reached (${S.budget}). Erase units (right-drag) or raise the budget.`);
+      setStatus(`Budget reached (${S.budget}). Erase units (Erase tool, or right-drag) or raise the budget.`);
       break;
     }
     const free = army.every((u) => Math.hypot(u.x - q.x, u.y - q.y) >= r + S.info.units[u.type].radius + 0.15);
@@ -762,18 +762,30 @@ function placeAround(p) {
   }
 }
 
+// Pointer events cover mouse, touch and pen alike. On a touchscreen there is no
+// right button: the Erase tool does what right-drag does with a mouse.
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-canvas.addEventListener("mousedown", (e) => {
+canvas.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary) return; // a second finger doesn't start another stroke
+  S.mouse = toWorld(e);
   if (!editable()) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic event: nothing to capture */ } // keep the stroke if the finger leaves the field
   S.drag = e.button === 2 ? 2 : 1;
-  S.lastPaint = toWorld(e);
+  S.lastPaint = S.mouse;
   applyTool(S.lastPaint, S.drag === 2);
 });
-window.addEventListener("mouseup", () => { S.drag = 0; });
-canvas.addEventListener("mousemove", (e) => {
+const endStroke = (e) => {
+  S.drag = 0;
+  S.lastPaint = null;
+  if (e.pointerType !== "mouse") S.mouse = null; // no hover on touch: drop the brush preview and tooltip
+};
+canvas.addEventListener("pointerup", endStroke);
+canvas.addEventListener("pointercancel", endStroke);
+canvas.addEventListener("pointermove", (e) => {
+  if (!e.isPrimary) return;
   S.mouse = toWorld(e);
   if (S.drag && editable()) {
-    // Mouse events arrive spaced out: fill in points along the stroke so it has no gaps.
+    // Pointer events arrive spaced out: fill in points along the stroke so it has no gaps.
     const from = S.lastPaint ?? S.mouse;
     const steps = Math.max(1, Math.ceil(Math.hypot(S.mouse.x - from.x, S.mouse.y - from.y) / 0.4));
     for (let k = 1; k <= steps; k++)
@@ -781,7 +793,7 @@ canvas.addEventListener("mousemove", (e) => {
     S.lastPaint = S.mouse;
   }
 });
-canvas.addEventListener("mouseleave", () => { S.mouse = null; });
+canvas.addEventListener("pointerleave", (e) => { if (!S.drag || e.pointerType === "mouse") S.mouse = null; });
 
 // -------------------------------------------------------------- rendering
 
@@ -798,6 +810,7 @@ function layout() {
 new ResizeObserver(layout).observe(canvas);
 
 function drawField() {
+  if (!canvas.width || !canvas.height) return; // mid-layout: nothing to draw on yet
   const { scale: s, ox, oy } = S.view;
   const { width: W, height: H } = S.info;
   ctx.fillStyle = "#ece7da";
