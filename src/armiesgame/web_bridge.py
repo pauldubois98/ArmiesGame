@@ -59,8 +59,9 @@ class Session:
         self.battle = Battle(blue, red, config=self.config, terrain=terrain)
 
     def presets(self) -> str:
-        """Every preset army for both sides: {name: [blue units, red units]}."""
-        return json.dumps({name: [preset(name, t, self.config).to_units() for t in (0, 1)] for name in PRESETS})
+        """Every preset army for both sides, on cell centres: {name: [blue units, red units]}."""
+        return json.dumps({name: [preset(name, t, self.config, cells=True).to_units() for t in (0, 1)]
+                           for name in PRESETS})
 
     def maps(self) -> str:
         """Every preset map: {name: rows}."""

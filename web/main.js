@@ -56,9 +56,8 @@ function onReady(m) {
   const savedMap = localStorage.getItem("armies.map");
   try { setTerrainRows(savedMap ? JSON.parse(savedMap) : S.mapRows["open field"]); }
   catch { setTerrainRows(S.mapRows["open field"]); }
-  S.armies[0] = loadPreset("balanced", 0);
-  S.armies[1] = loadPreset("shield wall", 1);
-  for (const t of [0, 1]) S.armies[t] = S.armies[t].filter((u) => !blockedAt(u.x, u.y));
+  S.armies[0] = onCells(loadPreset("balanced", 0), 0);
+  S.armies[1] = onCells(loadPreset("shield wall", 1), 1);
   enterDeploy();
   console.info(`[armies] ready ${Math.round(performance.now())} ms after navigation: ${m.timing}`);
 }
@@ -146,6 +145,38 @@ function terrainAt(x, y) {
   return S.terrain[ix * H + iy];
 }
 function blockedAt(x, y) { return S.info.terrains[terrainAt(x, y)].impassable; }
+
+// Units stand only at cell centres (x + 0.5, y + 0.5), one per cell, as in the
+// competition format. onCells moves each unit to its own cell inside its
+// team's zone; if that cell is river, rocks or already taken, to the nearest
+// free one (ties: lower x, then lower y); a unit with no free cell is dropped.
+function zoneCells(team) {
+  const [x0, y0, x1, y1] = zone(team);
+  const cells = [];
+  for (let ix = x0; ix < x1; ix++) for (let iy = y0; iy < y1; iy++)
+    if (!blockedAt(ix + 0.5, iy + 0.5)) cells.push([ix, iy]);
+  return cells;
+}
+function onCells(army, team) {
+  const [x0, y0, x1, y1] = zone(team);
+  const free = zoneCells(team);
+  const taken = new Set();
+  const out = [];
+  for (const u of army) {
+    const tx = Math.min(Math.max(cellX(u.x), x0), x1 - 1), ty = Math.min(Math.max(Math.floor(u.y), y0), y1 - 1);
+    let best = null, bestD = Infinity;
+    if (!taken.has(tx + "," + ty) && !blockedAt(tx + 0.5, ty + 0.5)) best = [tx, ty];
+    else for (const c of free) {
+      if (taken.has(c[0] + "," + c[1])) continue;
+      const d = (c[0] - tx) ** 2 + (c[1] - ty) ** 2;
+      if (d < bestD) { bestD = d; best = c; } // cells are listed by x then y, so ties keep the lower one
+    }
+    if (!best) continue;
+    taken.add(best[0] + "," + best[1]);
+    out.push({ ...u, x: best[0] + 0.5, y: best[1] + 0.5 });
+  }
+  return out;
+}
 
 function buildTerrainList() {
   const list = $("terrain-list");
@@ -290,7 +321,7 @@ function buildPresetList() {
     b.title = `Load "${name}" on the side being edited`;
     b.onclick = () => {
       if (!editable()) return;
-      S.armies[S.side] = loadPreset(name, S.side).filter((u) => !blockedAt(u.x, u.y));
+      S.armies[S.side] = onCells(loadPreset(name, S.side), S.side);
       refreshPanel();
     };
     list.append(b);
@@ -349,12 +380,12 @@ $("random-army").onclick = async () => {
   const side = S.side;
   const units = await ask({ type: "random", budget: S.budget || 60, team: side, seed: Math.floor(Math.random() * 1e9) });
   if (!editable()) return;
-  S.armies[side] = units.map(fromPy).filter((u) => !blockedAt(u.x, u.y));
+  S.armies[side] = onCells(units.map(fromPy), side);
   refreshPanel();
 };
 $("mirror").onclick = () => {
   if (!editable()) return;
-  S.armies[1 - S.side] = S.armies[S.side].map((u) => ({ ...u, x: S.info.width - u.x })).filter((u) => !blockedAt(u.x, u.y));
+  S.armies[1 - S.side] = onCells(S.armies[S.side].map((u) => ({ ...u, x: S.info.width - u.x })), 1 - S.side);
   refreshPanel();
 };
 $("clear").onclick = () => { if (editable()) { S.armies[S.side] = []; refreshPanel(); } };
@@ -463,14 +494,14 @@ $("army-load").onclick = (e) => {
     const r = parseBattle(text);
     if (r.error) { e.preventDefault(); $("army-error").textContent = r.error; return; }
     if (r.rows) setTerrainRows(r.rows);
-    for (const t of [0, 1]) if (r.armies[t]) S.armies[t] = r.armies[t];
+    for (const t of [0, 1]) if (r.armies[t]) S.armies[t] = onCells(r.armies[t], t);
     refreshPanel();
     setStatus("Battle loaded" + (r.rows ? ": map" : ":") + [0, 1].filter((t) => r.armies[t]).map((t) => (t ? " red" : " blue")).join(",") + ".");
     return;
   }
   const r = parseArmy(text, S.side);
   if (r.error) { e.preventDefault(); $("army-error").textContent = r.error; return; }
-  S.armies[S.side] = r.units;
+  S.armies[S.side] = onCells(r.units, S.side);
   refreshPanel();
   setStatus(`Loaded ${r.units.length} unit${r.units.length === 1 ? "" : "s"} onto ${S.side ? "Red" : "Blue"}` +
     (r.mirrored ? " (mirrored from the other side)" : "") + ".");
@@ -738,26 +769,23 @@ function applyTool(p, erase) {
 function placeAround(p) {
   const army = S.armies[S.side];
   const type = S.unit;
-  const r = S.info.units[type].radius;
-  const step = 2 * r + 0.25;
-  // Candidate points: a global grid inside the brush, nearest first; a tiny brush places one unit at the cursor.
-  let pts = [];
-  if (S.brush <= 0.5) pts = [p];
-  else {
-    for (let gx = Math.floor((p.x - S.brush) / step); gx * step <= p.x + S.brush; gx++)
-      for (let gy = Math.floor((p.y - S.brush) / step); gy * step <= p.y + S.brush; gy++) {
-        const q = { x: gx * step + step / 2, y: gy * step + step / 2 };
-        if (Math.hypot(q.x - p.x, q.y - p.y) <= S.brush) pts.push(q);
-      }
-    pts.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
-  }
+  // Candidates: the centres of the cells inside the brush, nearest first; a
+  // tiny brush (or one that covers no centre) places one unit, in the cell under the pointer.
+  const pts = [];
+  for (let ix = Math.floor(p.x - S.brush); ix <= p.x + S.brush; ix++)
+    for (let iy = Math.floor(p.y - S.brush); iy <= p.y + S.brush; iy++) {
+      const q = { x: ix + 0.5, y: iy + 0.5 };
+      if (Math.hypot(q.x - p.x, q.y - p.y) <= S.brush) pts.push(q);
+    }
+  pts.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+  if (S.brush <= 0.5 || !pts.length) pts.splice(0, pts.length, { x: cellX(p.x) + 0.5, y: Math.floor(p.y) + 0.5 });
   for (const q of pts) {
-    if (!inZone(S.side, q.x, q.y, r) || blockedAt(q.x, q.y)) continue;
+    if (!inZone(S.side, q.x, q.y, 0.5) || blockedAt(q.x, q.y)) continue;
     if (S.budget > 0 && cost(S.side) + S.info.units[type].cost > S.budget) {
       setStatus(`Budget reached (${S.budget}). Erase units (Erase tool, or right-drag) or raise the budget.`);
       break;
     }
-    const free = army.every((u) => Math.hypot(u.x - q.x, u.y - q.y) >= r + S.info.units[u.type].radius + 0.15);
+    const free = army.every((u) => Math.abs(u.x - q.x) > 0.25 || Math.abs(u.y - q.y) > 0.25); // one unit per cell
     if (free) army.push({ type, x: q.x, y: q.y, order: S.order, holdTime: S.order === "hold" ? S.holdTime : null });
   }
 }

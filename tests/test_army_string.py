@@ -51,3 +51,18 @@ def test_result_is_json():
     d = json.loads(r.to_json())
     assert d["winner"] == "blue" and d["initial_value"] == {"blue": 5, "red": 1}
     assert d["survivors"]["red"] == 0
+
+
+def test_cell_presets_are_valid_competition_armies():
+    """The website's presets (preset(..., cells=True)) sit on cell centres, one
+    per cell, and pass the competition's rules on the open field, both sides."""
+    from armiesgame.competition import army_errors
+    from armiesgame.sim import PRESETS, map_preset, preset
+
+    terrain = map_preset("open field")
+    for name in PRESETS:
+        for team in (0, 1):
+            dep = preset(name, team, cells=True)
+            text = dep.to_string()  # raises unless every unit is on a cell centre
+            assert army_errors(text, team, terrain) == [], (name, team)
+            assert len(Deployment.from_string(text)) == len(preset(name, team))

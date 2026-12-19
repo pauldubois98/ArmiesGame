@@ -84,14 +84,13 @@ function randomArmy(budget, team, seed) {
     const x = 3 + rnd() * (depth - 6);
     const y = 4 + rnd() * (height - 8);
     const order = rnd() < 0.3 ? "hold" : "march";
-    // A block centred on (x, y), cols deep, first column facing the enemy.
-    const s = 2 * units[t].radius + 0.25;
+    // A block of whole cells around (x, y), cols deep, first column facing
+    // the enemy, one unit per cell centre (the page also enforces this).
     const rows = Math.ceil(n / cols);
+    const fx = Math.floor(x + (cols - 1) / 2), fy = Math.floor(y - (rows - 1) / 2);
     for (let k = 0; k < n; k++) {
-      const cx = ((k % cols) - (cols - 1) / 2) * s;
-      const cy = (Math.floor(k / cols) - (rows - 1) / 2) * s;
-      let ux = Math.min(Math.max(x - cx, 0.5), depth - 0.5);
-      const uy = Math.min(Math.max(y + cy, 0.5), height - 0.5);
+      let ux = Math.min(Math.max(fx - (k % cols), 0), depth - 1) + 0.5;
+      const uy = Math.min(Math.max(fy + Math.floor(k / cols), 0), height - 1) + 0.5;
       if (team === 1) ux = width - ux;
       out.push({ type: units[t].name, x: ux, y: uy, order, hold_time: null });
     }

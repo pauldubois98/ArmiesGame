@@ -31,7 +31,7 @@ def block(utype: int, count: int, x: float, y: float, cols: int, order: int = MA
     return Deployment(np.full(count, utype), xy, np.full(count, order), np.full(count, float(hold_time)))
 
 
-def _shield_wall(c: BattleConfig) -> Deployment:
+def _shield_wall(c: BattleConfig, block=block) -> Deployment:
     mid = c.height / 2
     return (
         block(PIKEMAN, 12, 15, mid, cols=2, order=HOLD)
@@ -39,12 +39,12 @@ def _shield_wall(c: BattleConfig) -> Deployment:
     )
 
 
-def _cavalry_charge(c: BattleConfig) -> Deployment:
+def _cavalry_charge(c: BattleConfig, block=block) -> Deployment:
     mid = c.height / 2
     return block(RIDER, 6, 14, mid - 8, cols=2) + block(RIDER, 6, 14, mid + 8, cols=2)
 
 
-def _skirmishers(c: BattleConfig) -> Deployment:
+def _skirmishers(c: BattleConfig, block=block) -> Deployment:
     mid = c.height / 2
     return (
         block(MILITIA, 15, 15, mid, cols=1)
@@ -52,11 +52,11 @@ def _skirmishers(c: BattleConfig) -> Deployment:
     )
 
 
-def _horde(c: BattleConfig) -> Deployment:
+def _horde(c: BattleConfig, block=block) -> Deployment:
     return block(MILITIA, 60, 12, c.height / 2, cols=4)
 
 
-def _balanced(c: BattleConfig) -> Deployment:
+def _balanced(c: BattleConfig, block=block) -> Deployment:
     mid = c.height / 2
     return (
         block(PIKEMAN, 6, 15, mid, cols=1)
@@ -75,9 +75,22 @@ PRESETS: dict[str, Callable[[BattleConfig], Deployment]] = {
 }
 
 
-def preset(name: str, team: int = BLUE, config: BattleConfig | None = None) -> Deployment:
+def cell_block(utype: int, count: int, x: float, y: float, cols: int, order: int = MARCH,
+               spacing: float | None = None, hold_time: float = np.inf) -> Deployment:
+    """``block`` with one cell between units, shifted so they sit on cell centres."""
+    dep = block(utype, count, x, y, cols, order, spacing=1.0, hold_time=hold_time)
+    if len(dep):
+        x0, y0 = dep.xy[0]
+        dep.xy += [np.floor(x0) + 0.5 - x0, np.floor(y0) + 0.5 - y0]
+    return dep
+
+
+def preset(name: str, team: int = BLUE, config: BattleConfig | None = None, cells: bool = False) -> Deployment:
+    """A preset army. ``cells=True`` lays every block out on cell centres
+    (x + 0.5, y + 0.5), one unit per cell, as the competition format and the
+    website need; the default keeps the original, slightly tighter spacing."""
     c = config or BattleConfig()
-    dep = PRESETS[name](c)
+    dep = PRESETS[name](c, cell_block if cells else block)
     return dep if team == BLUE else dep.mirrored(c.width)
 
 
